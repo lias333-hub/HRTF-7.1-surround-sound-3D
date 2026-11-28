@@ -27,6 +27,8 @@ jobs:
       - run: flutter test
       - name: Kotlin unit tests
         run: cd android && ./gradlew :app:testDebugUnitTest --console=plain
+      - name: Lint - API calls newer than minSdk 21 must be guarded
+        run: cd android && ./gradlew :app:lintDebug --console=plain
       - run: flutter build apk --release
       - name: Verify the C++ core is in the APK for 32-bit and 64-bit ARM
         run: bash ci/check_native_libs.sh build/app/outputs/flutter-apk/app-release.apk

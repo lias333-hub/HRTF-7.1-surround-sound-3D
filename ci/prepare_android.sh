@@ -75,6 +75,13 @@ android {
             path "src/main/cpp/CMakeLists.txt"
         }
     }
+    // Calls to APIs newer than minSdk 21 that are not behind a guard fail the build (AU-31):
+    // ./gradlew :app:lintDebug. (A function marked @TargetApi is trusted: lint does not check who calls it.)
+    lint {
+        checkOnly 'NewApi', 'InlinedApi'
+        abortOnError true
+        checkDependencies false
+    }
 }
 GRADLE
 

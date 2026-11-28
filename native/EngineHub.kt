@@ -1063,6 +1063,8 @@ object EngineHub {
         retryNow(reason)
     }
 
+    // Only the API 23 device callbacks call this (found by lint: AudioDeviceInfo.type/productName are API 23).
+    @TargetApi(23)
     private fun routeChanged(what: String, devs: Array<out AudioDeviceInfo>?) {
         // Registering the callback reports every existing device once: ignore that burst.
         if (System.currentTimeMillis() - watchStartedMs < 1500) return
