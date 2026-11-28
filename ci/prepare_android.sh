@@ -30,7 +30,8 @@ python3 - <<'PY'
 import re
 p = "android/app/build.gradle"
 s = open(p).read()
-s2 = re.sub(r"minSdk(?:Version)?\s+flutter\.minSdkVersion", "minSdkVersion 21", s)
+# Keeps whatever separator the template uses ("minSdk = flutter.minSdkVersion" in Flutter 3.22).
+s2 = re.sub(r"(minSdk(?:Version)?)(\s*=\s*|\s+)flutter\.minSdkVersion", r"\g<1>\g<2>21", s)
 if s2 != s:
     open(p, "w").write(s2)
 PY
