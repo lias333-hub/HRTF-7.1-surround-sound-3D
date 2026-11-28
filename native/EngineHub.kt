@@ -647,7 +647,8 @@ object EngineHub {
         val want = (names ?: FX_NAMES).filter { FX_NAMES.contains(it) }
         val out = fxCreate(want)
         fxActive = true
-        logAdd("fx", "started: " + out.entries.joinToString(" ") { (k, v) -> "$k=" + ((v as? Map<*, *>)?.get("ok") ?: v) })
+        // "want" = what was asked to be created now; the health line says what this app really holds.
+        logAdd("fx", "start want=${want.joinToString(",").ifEmpty { "-" }} held: ${health.describe()}")
         reviewBypass()
         persist()
         watchRoutes()
