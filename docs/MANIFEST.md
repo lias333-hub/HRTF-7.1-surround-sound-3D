@@ -2,7 +2,7 @@
 
 > **ما هذا الملف:** الوصف الثابت نسبياً للمشروع: ما هو، كيف هو مبني، كيف نبني ونختبر، وما الذي اتفقنا عليه. يتغير فقط عندما تتغير البنية أو القرارات أو طريقة العمل.
 > **الملفات الشقيقة:** `CHECKPOINT.md` (أين وصلنا الآن وماذا بعد) · `NOTEBOOK.md` (الدفتر الزمني الكامل) · `IDEAS_REGISTRY.md` (سجل الأفكار وحكمنا على كل فكرة) · `AUDIT.md` (سجل التدقيق: كل ملاحظة بدليلها وحالتها) · `EXPERIMENTS.md` (سجل التجارب: فرضية → قراءة من السجل → قرار).
-> **آخر تحديث:** 2026-11-27 · **الإصدار:** v0.5.0 (build 7) · **HEAD (كود) وقت الكتابة:** `214e7ce` (قد يتقدم بـcommits توثيق فقط)
+> **آخر تحديث:** 2026-11-29 · **الإصدار:** v0.5.1 (build 8) — `0.5.1+8` · **HEAD (كود) وقت الكتابة:** `e236fa6` (قد يتقدم بـcommits توثيق فقط)
 > **قاعدة التحديث:** يُحدَّث هذا الملف عند أي تغيير في البنية أو القرارات أو الأدوات، ويُذكر التغيير في سطر بقسم «سجل تغييرات المانيفست» أسفله.
 
 ---
@@ -12,7 +12,7 @@
 - **الاسم:** Directional Audio.
 - **الهدف (بكلمات صاحب المشروع):** تطبيق يجعل **أي سماعة Stereo** تعطي صوتاً محيطياً دقيقاً وقريباً من Surround 7.1، بإضافة **HRTF**.
 - **المنصة:** أندرويد. واجهة Flutter (Dart) + طبقة أصلية Kotlin، ونواة DSP بـ C++ لاحقاً.
-- **المستودع:** `https://github.com/lias333-hub/hrtf-7.1-surround-sound-3d` (عام Public). الفرع الرئيسي `main`. الإصدار الحالي v0.5.0 (آخر commit للكود `214e7ce`).
+- **المستودع:** `https://github.com/lias333-hub/hrtf-7.1-surround-sound-3d` (عام Public). الفرع الرئيسي `main`. الإصدار الحالي v0.5.1 (`0.5.1+8`، آخر commit للكود `e236fa6`؛ `v0.5.0` = `214e7ce`).
 - **اسم الحزمة:** `com.directionalaudio.directional_audio` · اسم مشروع Flutter: `directional_audio`.
 - **لغة المستخدم:** العربية (لهجة لبنانية). يريد ردوداً مختصرة وعملية، ونقاشاً عميقاً عندما يطلبه أو عندما تُطرح أفكار جديدة.
 - **المشروع في claude.ai:** Project باسم «Directional Audio». فيه مستند `claude/ideas-registry.md` ونسخ من هذه الملفات (بما فيها `claude/EXPERIMENTS.md` و`claude/AUDIT.md`).
@@ -77,7 +77,10 @@ Singleton يملك كل المؤثرات الحية (وليس الـActivity)، 
 - **حالة أخرى محفوظة في `engine_state`:** `profile` (آخر ملف طُبّق)، `locked`، `lastKey` (آخر مخرج أساسي)، `slots`. (`switchSeq` في الذاكرة فقط.)
 - **`decideProfile()`:** يحسب المخرج الأساسي (`OutputRouting.primary`) ويبدّل الملف **فقط** عند تغيّر المفتاح، وبلا قفل، ووجود خانة (`OutputRouting.shouldSwitch`). **مخرج بلا خانة ← يبقى الملف الحالي.** `syncOutput()` (يستدعيه Dart بعد بدء المعادل) و`onRouteChange()` (بعد debounce الجهاز، ثم `retryNow()`).
 - **Bypass:** `bypassReason()` = `create_failed` (فشل `rebuild`) أو `control_lost` (`hasControl()`/`OnControlStatusChangeListener`) بشرط أن المستخدم يريد المعالجة. **قاعدة العودة:** `scheduleRetry()` بتأخير 5 ثم 15 ثم 45 ث (`OutputRouting.retryDelay`) ثم الانتظار؛ وتُعاد من البداية عند تغيّر المخرج (`onRouteChange`) أو عودة التطبيق للواجهة (`retryIfBypassed` في `HomeShell`) أو زر «إعادة المحاولة». `stateListener` يخبر الخدمة لتغيير نص الإشعار.
-- **تقييد:** كشف Bypass يغطي معادل EQ فقط؛ أخطاء Bass/Virtualizer/Loudness تُسجَّل في `lastError` ولا ترفع Bypass.
+- **(0.5.1) حالة لكل مؤثر:** `EffectHealth` (`native/EffectHealth.kt`، منطق نقي بلا Android، 9 اختبارات JUnit): لكل مؤثر `eq|bass|virt|loud` ثلاث حقائق `created/applied/control`؛ `bypassReason()` يقرؤها **للمؤثرات المطلوبة فقط**، و`create_failed` يغلب `control_lost`، والمؤثر غير المُبلَّغ عنه يُعدّ سليماً. كل مكان ينشئ مؤثراً يجب أن يبلّغ `health.created(...)`. `setControlStatusListener` لكل مؤثر. `noteOk()` يمسح `lastError` عند أي نجاح. وهكذا صار كشف Bypass يغطي **الأربعة** (كان EQ فقط).
+- **(0.5.1) إنشاء كسول:** `fxProbe()` يسأل النظام عن أنواع المؤثرات (`AudioEffect.queryEffects()`) دون إنشاء؛ `fxStart(names)` ينشئ المطلوب فقط ويُبقي ما أُنشئ؛ `rebuild()` يعيد إنشاء ما `fxOn==true` فقط. سطر السجل: `[fx] start want=… held: …` (`held` = ما أنشأه التطبيق فعلاً).
+- **(0.5.1) Auto headroom:** `الفعلي = min(preamp, −max(gains))` في Dart (`headroomPreamp`، `deviceLevels`، `preampFor`) على مسار System وDP (input gain) ونسخ خانات المخارج؛ افتراضي مفعّل بمفتاح. **حدّه:** يعتمد على أعلى نطاق منفرد لا على مجموع النطاقات المتداخلة (E-13).
+- **(0.5.1) Throttle:** `lib/throttle.dart` — إرسال 50 ms، حفظ 400 ms، تفريغ عند `onChangeEnd`؛ الأفعال المنفصلة فورية (`_edit`). Kotlin: `persistSoon()` 300 ms وبثّ عند تغيّر مرئي فقط.
 
 ### 4.4 EngineService (Kotlin)
 
@@ -132,25 +135,29 @@ lib/                      واجهة Flutter (≈3,000 سطر)
   device_report.dart      تقرير القدرات (yes/no/needs N)
   device_info_screen.dart شاشة معلومات الجهاز مع التقرير القابل للنسخ
   settings_screen.dart / language_sheet.dart
+  throttle.dart           (0.5.1) throttle للإرسال والحفظ أثناء سحب السلايدر
   store.dart              تخزين SharedPreferences (user, working, selected, enabled, backend, lang, fx)
   strings.dart            L10n: جداول 5 لغات + fallback إنجليزي (≈ 900 سطر)
-  app_info.dart           kAppVersion = '0.5.0'
+  app_info.dart           kAppVersion = '0.5.1'
   core_bench.dart         نماذج `CoreInfo`/`BenchResult`/`BenchCase`، `parseKv`، `CoreApi` (info/bench)، `kBenchSuite`
   core_bench_card.dart    بطاقة «اختبار سرعة النواة» في تبويب الأدوات
   event_log_card.dart     بطاقة سجل الأحداث (عرض آخر 40 سطراً، نسخ الكل مع ترويسة الجهاز، تحديث، مسح)
 native/                   ملفات Kotlin والـManifest (تُنسخ إلى android/ عند البناء)
   EngineHub.kt · EngineService.kt · MainActivity.kt · AndroidManifest.xml
+  EffectHealth.kt         (0.5.1) حالة لكل مؤثر created/applied/control وسبب Bypass؛ بلا Android (اختُبر JUnit)
   NativeCore.kt           جسر JNI (تحميل `dacore` مرة واحدة، لا يرمي استثناءً)
   cpp/                    نواة C++ (انظر §4.8) تُنسخ إلى android/app/src/main/cpp عند البناء، وتُبنى بـCMake لـ3 معماريات
   EventLog.kt             سجل أحداث دائري (300 سطر) بملف files/events.log يبقى بعد قتل العملية؛ بلا Android (اختُبر JUnit)؛ الكتابة على خيط خلفي
   OutputRouting.kt        منطق نقي بلا Android: أولوية المخرج، المفتاح، متى يُبدَّل الملف، جدول إعادة المحاولة
-  test/OutputRoutingTest.kt (10) · test/EventLogTest.kt (7) · test/NativeCoreTest.kt (2)   اختبارات JUnit (تُنسخ إلى android/app/src/test عند البناء)
-test/                     8 ملفات اختبار Dart، 78 اختباراً كلها تنجح
+  test/OutputRoutingTest.kt (10) · test/EventLogTest.kt (7) · test/NativeCoreTest.kt (2) · test/EffectHealthTest.kt (9)   اختبارات JUnit (28) (تُنسخ إلى android/app/src/test عند البناء)
+test/                     9 ملفات اختبار Dart، 101 اختبار كلها تنجح (منها `throttle_test.dart` الجديد)
 tools/gen_golden.py       يولّد متجهات golden (scipy) إلى native/cpp/test/golden.h
 ci/
   prepare_android.sh      يولّد android/ (غير مُلتزَم به) ويُسقط native/*.kt فوقه، وينسخ مفتاح التوقيع الثابت إلى ~/.android/debug.keystore، وينسخ native/cpp ويضيف كتلة CMake إلى build.gradle (تُحذف وتُضاف من جديد كل مرة؛ ABIs محصورة بـ3)
   check_signing.sh        يفشل إن لم يكن الـAPK موقّعاً بالمفتاح التجريبي الثابت (يُشغَّل في build.yml)
   check_native_libs.sh    يفشل إن غاب `libdacore.so` لـarmeabi-v7a أو arm64-v8a من الـAPK
+  check_apk_manifest.sh   (0.5.1) `aapt dump badging`: minSdk=21 والصلاحيات الخمس بالضبط (لا زيادة ولا نقص)
+  check_docs_version.sh   (0.5.1) يفشل إن لم يذكر CHECKPOINT/MANIFEST النص الكامل `X.Y.Z+N` من pubspec.yaml أو لم يطابق kAppVersion
   cpp_tests.sh            يبني ويشغّل اختبارات C++ على المضيف (gcc/clang، Release + sanitizers)
   test-signing/debug.keystore   مفتاح تجريبي **علني** (alias androiddebugkey، كلمة السر android) — للتجارب فقط، لا للنشر
   devshell/               صندوق البناء التفاعلي (client.sh, loop.sh, bin/emu, bin/dsync …)
@@ -158,7 +165,7 @@ ci/
   build.yml               CI على push إلى main: analyze + test + build APK
   dev-shell.yml           الصندوق التفاعلي على فرع dev-shell
 docs/                     هذه الملفات (MANIFEST، CHECKPOINT، NOTEBOOK، IDEAS_REGISTRY، EXPERIMENTS، AUDIT)
-pubspec.yaml              الاسم directional_audio، 0.5.0+7، تبعية وحيدة: shared_preferences ^2.2.3
+pubspec.yaml              الاسم directional_audio، 0.5.1+8، تبعية وحيدة: shared_preferences ^2.2.3
 ```
 
 > مجلد `android/` **غير موجود في المستودع**؛ يُولَّد في كل بناء بـ `ci/prepare_android.sh`.
@@ -189,7 +196,7 @@ ci/devshell/client.sh status | stop
 - فحص التفكيك: استعمل مكتبة **غير مجرّدة** من `android/app/.cxx/**/obj/<abi>/libdacore.so` مع `llvm-objdump` من NDK؛ المكتبة داخل الـAPK مجرّدة وتعطي تفكيكاً مشوّهاً.
 
 ### 6.3 CI (`build.yml`)
-يعمل على push إلى `main` (إلا إن احتوت الرسالة `[skip ci]`): JDK 17 + Flutter 3.22.0 → `prepare_android.sh` → **اختبارات C++ على المضيف** → `flutter analyze` → `flutter test` → **اختبارات Kotlin** (`cd android && ./gradlew :app:testDebugUnitTest`) → `flutter build apk --release` → **`ci/check_native_libs.sh`** (المكتبة لـv7a وarm64) → **`ci/check_signing.sh`** (التحقق من بصمة المفتاح الثابت) → رفع الـAPK كـartifact. **حالياً كل الـcommits تحمل `[skip ci]`** والبناء يجري على dev-shell.
+يعمل على push إلى `main` (إلا إن احتوت الرسالة `[skip ci]`): JDK 17 + Flutter 3.22.0 → `prepare_android.sh` → **اختبارات C++ على المضيف** → `flutter analyze` → `flutter test` → **اختبارات Kotlin** (`cd android && ./gradlew :app:testDebugUnitTest`) → `flutter build apk --release` → **`ci/check_native_libs.sh`** (المكتبة لـv7a وarm64) → **`ci/check_signing.sh`** (التحقق من بصمة المفتاح الثابت) → **`ci/check_apk_manifest.sh`** (minSdk 21 + الصلاحيات) → **`ci/check_docs_version.sh`** (إصدار الوثائق؛ يعمل قبل البناء) → **Lint NewApi** (`:app:lintDebug`؛ يفشل على أي استدعاء API أعلى من 21 بلا حارس. تنبيه: `@TargetApi` يكتم الفحص عن المستدعين). `prepare_android.sh` يثبّت `minSdk = 21` صراحةً (افتراض Flutter 3.22.0 كان 21 أصلاً) → رفع الـAPK كـartifact. **حالياً كل الـcommits تحمل `[skip ci]`** والبناء يجري على dev-shell.
 
 ### 6.4 اصطلاح الـcommit
 - نهاية الرسالة: `[skip ci]`.
@@ -249,3 +256,4 @@ ci/devshell/client.sh status | stop
 - 2026-11-26: تحديث لـv0.5.0 (النواة C++ §4.8، `NativeCore.kt`، `coreInfo/coreBench`، بطاقة القياس، خطوات CI الجديدة، قرارات 2026-11-26 مؤكدة، ملاحظات الصندوق F-02…F-04).
 - 2026-11-27 (13:23): القرار 9 «الجوهري أولاً»؛ باكلوغ الواجهة مؤجّل (`CHECKPOINT` §5ب)؛ تجربتان جديدتان E-11 وE-12 في `EXPERIMENTS.md`.
 - 2026-11-27: ملف جديد `AUDIT.md` (سجل التدقيق) بعد فحص مراجعة ChatGPT لـv0.5.0 على الكود؛ قاعدة «وثائق الإصدار مع commit الإصدار + وسم الإصدار» (§6.4)؛ E-08 ثبت وE-10 جديدة في `EXPERIMENTS.md`.
+- 2026-11-29: تحديث لـv0.5.1+8 (EffectHealth، إنشاء FX كسول، Auto headroom، throttle، بوابات CI: lint/minSdk/صلاحيات/إصدار الوثائق، `pubspec.lock` مُلتزَم به). أُزيل التقييد «Bypass يغطي EQ فقط». وسم الإصدار بانتظار المستخدم (403).

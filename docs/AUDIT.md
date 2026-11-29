@@ -29,6 +29,7 @@
 ### AU-01 [C] لا Tag/Release للإصدار 0.5.0 — ✅ S4
 `git ls-remote --tags origin` فارغ. لا شيء يربط «0.5.0» بـcommit معيّن غير رقم `pubspec.yaml`.
 **الإصلاح (🗓):** وسم `v0.5.0` → `214e7ce`، وسم كل إصدار لاحق في commit الإصدار نفسه.
+**حالة 2026-11-29 (⛔ معلّق على المستخدم):** أنشأتُ الوسم محلياً، لكن `git push` للوسوم **رُفض بـHTTP 403** من سياسة الوكيل (proxy) عندي. لم أحاول الالتفاف حوله. الحل عند المستخدم: إنشاء الوسمين من GitHub → Releases (`v0.5.0` على `214e7ce`، و`v0.5.1` على commit الإصدار)، أو أُضيف workflow يدوي يصنع Release (يحتاج موافقته).
 
 ### AU-02 [C] CHECKPOINT/MANIFEST بقيا على 0.4.1 عند 0.5.0 — ✅ S3 🛠
 صحيح وقت مراجعته: commits الكود (`…214e7ce`) سبقت commits الوثائق (`b00635d`، `f17e35c`، `a10b57d`). **عيب عملية عندي** لا عيب شكلي: وثيقة «أين وصلنا» كذبت لساعات.
@@ -74,74 +75,74 @@
 
 ## ج. محرك المؤثرات (Kotlin) — «حقيقة الحالة»
 
-### AU-11 [C] فشل إنشاء FX لا يُكتشف أثناء `rebuild()` — ✅ S2 🗓
+### AU-11 [C] فشل إنشاء FX لا يُكتشف أثناء `rebuild()` — ✅ S2 🛠
 `EngineHub.kt:683-685`: `fxRelease(); fxCreate(); for (…) fxApply(k)`؛ `fxCreate()` يعيد خريطة `ok` لكل مؤثر **وتُرمى** هنا. إن فشل إنشاء `BassBoost` يبقى `bass = null` و`fxApply` تتجاوز الـnull بصمت ⇒ `createFailed=false` ⇒ السجل يكتب `rebuild … -> ok` و**لا Bypass** والمؤثر غير موجود. (الإنشاء الأول عبر `fxStart` يعيد الخريطة للواجهة فيظهر؛ المشكلة في إعادة البناء بعد تغيّر المخرج/المحاولات.) كذلك `fxCreate` يلتقط `Exception` لا `Throwable`.
 **الإصلاح:** `rebuild` يفحص خريطة `fxCreate` ويُعلّم `createFailed` لكل مؤثر مطلوب فشل؛ حالة لكل مؤثر (created / hasControl / applied) بدل علَم واحد — وهذا التقسيم الثلاثي من ChatGPT صحيح وأتبنّاه.
 
-### AU-12 [C] فقدان السيطرة على FX لا يُراقَب — ✅ S2 🗓
+### AU-12 [C] فقدان السيطرة على FX لا يُراقَب — ✅ S2 🛠
 `watchControl` يُستدعى فقط للـEqualizer (سطر 284) والـDP (340) و`rebuild` للاثنين؛ **لا** لـBassBoost/Virtualizer/LoudnessEnhancer. و`bypassReason()` يعدّ FX ضمن «المستخدم يريد معالجة» لكنه لا يستطيع أبداً رفع `control_lost` من أجلها. (وثّقتُ سابقاً أن Bypass يغطي EQ فقط — هذا هو الدليل.) كما أن `controlLost` علم واحد مشترك.
 **الإصلاح:** `setControlStatusListener` لكل مؤثر + خريطة حالة.
 
-### AU-13 [C] نتيجة تفعيل EQ تُتجاهل — ✅ S2 🗓
+### AU-13 [C] نتيجة تفعيل EQ تُتجاهل — ✅ S2 🛠
 Kotlin `setEqEnabled` يحسب `effective` ويُرجعه ويسجّله، لكن Dart `eq_screen.dart:118`: `await _engine.setEnabled(true);` **يرمي القيمة** ثم `_enabled = true`. المفتاح يظهر «مفعّل» حتى لو `effective=false`.
 **الإصلاح:** إن عاد `false` تظهر الحالة «لم يُفعَّل» + سبب (مع Bypass/زر إعادة المحاولة).
 
-### AU-14 [C] أخطاء تطبيق قيم EQ لا تصل للواجهة — ⚠️ S2 🗓
+### AU-14 [C] أخطاء تطبيق قيم EQ لا تصل للواجهة — ⚠️ S2 🛠
 أدقّ من ادعائه: Kotlin يلتقط الخطأ داخلياً (`setSysLevels` 304، `setDpGains` 378) ويضعه في `lastError` الذي **يصل** عبر `status.error` ويظهر في شاشة «المحرك» (`engine_screen.dart:152`). لكن Dart `_apply` يلتقط `PlatformException` فقط (لا يُرمى شيء)، وشاشة المعادل تعرض `status_ok: N نطاقات…` اعتماداً على علَم Dart `_enabled` + `_engine.info` وليس على `status.error`. النتيجة: المنحنى على الشاشة قد لا يطابق ما طُبّق، **والشاشة الأهم لا تقول**.
 **الإصلاح:** شريط الحالة في شاشة المعادل يقرأ `_st.error`/`effective`.
 
-### AU-15 [C] أخطاء قديمة تبقى بعد نجاح العمليات اللاحقة — ✅ S3 🗓
+### AU-15 [C] أخطاء قديمة تبقى بعد نجاح العمليات اللاحقة — ✅ S3 🛠
 Kotlin: `lastError` يُمسح في `startSystem/startDynamics/rebuild` فقط، لا بعد نجاح `setSysLevels/setDpGains/fxSet/setEqEnabled`. Dart: `eq_screen._apply` لا يمسح `_error` عند النجاح (بينما `effects_screen._apply` يفعل — عدم اتساق).
 
-### AU-16 [C] حالات Bypass قديمة بعد إيقاف الـbackend — ✅ S3 (ضيّق) 🗓
+### AU-16 [C] حالات Bypass قديمة بعد إيقاف الـbackend — ✅ S3 (ضيّق) 🛠
 `stopEq()` (460) و`fxStop()` (579) لا يصفّران `createFailed/controlLost`/`retryAttempt` ولا يُلغيان `retryRunnable`؛ و`fxStart()` لا يصفّرها. السيناريو: EQ فقد السيطرة → إيقاف EQ → تشغيل FX فقط → يعرض Bypass «control_lost» لمحرك لم يعد موجوداً. (بدون سيناريو كهذا `bypassReason` يعيد null لأن `wantsProcessing=false`، فالعرض مخفي لا مصحَّح.)
 
 ### AU-17 [C] DynamicsProcessing ليس 10 مرشحات Peaking مستقلة — ✅ (معروف، متأصل) S3
 `cutoffs()` (386): كل نطاق يمتد حتى الوسط الهندسي بين المراكز؛ هذا شكل الـAPI نفسه لا خطأ تنفيذ. الحل الحقيقي = biquads خاصتنا في T4. **تأكيد من التوثيق الرسمي (2026-11-27):** «Equalizer bands have three controllable parameters: enabled/disabled, cutoffFrequency and gain» — لا Q ولا نوع فلتر؛ عدد النطاقات قابل للضبط لكن أقصاه غير موثَّق (⇒ E-11). **إضافة [M]:** تعليق الكود يسمّي الـLimiter «gentle» بينما إعداده `attack 1 ms / ratio 10 / threshold −1 dB` — ليس لطيفاً ولا مُختبراً بالأذن؛ يدخل ضمن E-01.
 
-### AU-18 [C] المعادل النظامي بلا Headroom/Auto-preamp — ✅ S2 🗓 (مرتبط بجودة الصوت)
+### AU-18 [C] المعادل النظامي بلا Headroom/Auto-preamp — ✅ S2 🛠 (مرتبط بجودة الصوت)
 `eq_model.dart` `deviceLevels`: الـpreamp **يدوي** ويُضاف على كل نطاق ثم يُقصّ لمدى العتاد (قصّ صامت يغيّر شكل المنحنى). ولا Limiter على المسار النظامي. القالب `builtin:bass` (+6 dB) بـpreamp=0 يرفع الذروة ⇒ clipping على التسجيلات العالية.
 **الإصلاح (الأول عندي بين بنود الجودة):** auto-preamp = `−max(0, أعلى كسب في المنحنى)` افتراضياً (قابل للإيقاف)، على مساري System وDP، مع اختبارات Dart.
 
 ### AU-19 [C] اختيار المخرج بأولوية ثابتة وليس إثباتاً للمسار — ✅ S3 (معروف؛ E-06)
 `OutputRouting.rank` تعليقه نفسه: «fixed guess». لا يمكن إثبات المسار على T1؛ في T4 نقرأ المخرج الفعلي من `AudioTrack.getRoutedDevice()`/Oboe. يبقى E-06.
 
-### AU-20 [C] إلغاء Profile Lock لا يعيد تقييم المخرج — ✅ S4 🗓
+### AU-20 [C] إلغاء Profile Lock لا يعيد تقييم المخرج — ✅ S4 🛠
 `setLocked` (837) يخزّن ويبثّ فقط. والأدقّ: `decideProfile` يحدّث `lastKey` حتى أثناء القفل، فبعد فك القفل `curKey == lastKey` ⇒ لا تبديل حتى تغيّر آخر.
 **الإصلاح:** عند الفك: `lastKey=null` ثم `decideProfile()`.
 
 ### AU-21 [C] تجاهل تغييرات الأجهزة في أول 1500 ms — ⚠️ S4
 `routeChanged` (906) يتجاهل أي حدث خلال 1500 ms من التسجيل (فلتر زمني لا فلتر محتوى). أثره الفعلي صغير لأن `syncOutput()`/`restoreIfEmpty` يقيّمان الحالة بعد البدء، لكن التوصيل بالضبط في تلك النافذة يضيع حتى الحدث التالي. فلتر أصحّ: تجاهل **الدفعة الأولى** إن طابقت المجموعة الحالية.
 
-### AU-22 [C] فشل بدء Foreground Service يترك `wanted=true` — ✅ S3 🗓
+### AU-22 [C] فشل بدء Foreground Service يترك `wanted=true` — ✅ S3 🛠
 `MainActivity.kt:236` `setWanted(true)` قبل `startForegroundService`؛ وفي `EngineService.onStartCommand` فرع `catch`: `stopSelf(); return START_NOT_STICKY` **بلا** `setWanted(false)` وبلا سطر سجل. النتيجة: `wanted=true` محفوظ، لا خدمة، لا تفسير في السجل. (وأيضاً على API 26+ إيقاف الخدمة قبل `startForeground` قد يسبب `ForegroundServiceDidNotStartInTime` — **غير مُجرَّب**.)
 
 ### AU-23 [C] نوع `mediaPlayback` للخدمة — ✅ S4
 `AndroidManifest.xml:30`. الخدمة اليوم «تُبقي العملية حيّة لمؤثرات» ولا تشغّل وسائط (وصفها في الكود). مقبول للتثبيت الجانبي؛ يصير صحيحاً عندما يوجد مشغّل T4. **قبل أي نشر على Play** يجب مراجعته.
 
-### AU-24 [C] T3 ظاهر في تقرير الجهاز ولكنه غير منفَّذ — ⚠️ S4 🗓
+### AU-24 [C] T3 ظاهر في تقرير الجهاز ولكنه غير منفَّذ — ⚠️ S4 🛠
 `device_report.dart:175`: بند `capture` = «ممكن على هذا الهاتف بموافقة المستخدم» (قدرة النظام، وهذا ما يقوله عنوان القسم)، وبند `player` موسوم `planned`؛ لكن `capture` ليس موسوماً «غير مبني في التطبيق». قابل للإيهام لا كاذب. **الإصلاح:** حالة جديدة «ممكن/غير مبني».
 
-### AU-25 [C] EffectsScreen ينشئ المؤثرات عند بدء التطبيق — ✅ S3 🗓
+### AU-25 [C] EffectsScreen ينشئ المؤثرات عند بدء التطبيق — ✅ S3 🛠
 `shell.dart:57` `IndexedStack` يبني كل التبويبات؛ `effects_screen._init` ينادي `_engine.start()` دائماً ⇒ `fxStart()` ينشئ BassBoost/Virtualizer/LoudnessEnhancer على session 0 (معطّلة) في **كل تشغيل**، ويثبّت `fxActive=true` ويبدأ مراقب المخارج. ولأن مؤثراً واحداً فقط يتحكم بكل نوع، فهذا قد **يسحب السيطرة من تطبيقات EQ أخرى** (المستخدم يستخدم Wavelet على نفس الهاتفين). **مطلوب تجربة تثبت الأثر** (تسجيلها E-10).
 **الإصلاح:** إنشاء كسول عند أول تفعيل من المستخدم.
 
-### AU-26 [C] تحريك Slider يولّد حفظاً وإرسالاً كثيرين — ✅ S3 🗓
+### AU-26 [C] تحريك Slider يولّد حفظاً وإرسالاً كثيرين — ✅ S3 🛠
 `effects_screen._slide` و`eq_screen._edit` على `onChanged` (لا `onChangeEnd`): لكل نقطة: كتابة SharedPreferences في Dart + استدعاء قناة + في Kotlin `persist()` (بناء JSON كامل) + `emit()` (يستدعي `status()` ⇒ `AudioManager.getDevices`). على الخيط الرئيسي. **الإصلاح:** throttle ~50 ms للإرسال، حفظ عند الانتهاء، و`persist` مؤجَّل.
 
 ### AU-27 [C] اختبار النغمة يبلغ النجاح قبل التأكد من التشغيل — ✅ S4 🗓
 `MainActivity.playTone` يبدأ خيطاً ويرجع فوراً (`result.success(null)`)؛ داخل الخيط `catch (ignored)`، ولا فحص `STATE_INITIALIZED` ولا نتيجة `write`. Dart يعرض «يعمل» مؤقتاً 2.3 s بصرف النظر. **[M]** `toneToken` ليس `@Volatile`.
 
-### AU-28 [C] اسم Profile يقبل `builtin:` ← تصادم Dropdown — ✅ S4 🗓
+### AU-28 [C] اسم Profile يقبل `builtin:` ← تصادم Dropdown — ✅ S4 🛠
 `eq_screen._saveAs` (185) لا يفحص البادئة ولا التكرار؛ `_all = builtins + user` و`DropdownButton<String>` بقيم مكررة (assert في debug، اختيار الأول في release)؛ ونفس الاسم لمستخدم يُكتب فوق القديم **بلا تأكيد**. و`isBuiltIn` يمنع حذفه.
 
-### AU-29 [C] GraphicEQ يقبل 0 Hz — ⚠️ S4 (كامن؛ بالقراءة لا بالتشغيل) 🗓
+### AU-29 [C] GraphicEQ يقبل 0 Hz — ⚠️ S4 (كامن؛ بالقراءة لا بالتشغيل) 🛠
 `eq_model.dart:~143` regex `\d+(\.\d+)?` يقبل `0`. القطعة الأولى `[0, b]`: `log(0)=-∞` ⇒ NaN ⇒ `.round()` يرمي `UnsupportedError` غير ملتقَط في `_import`. لا يحدث إلا إن وقعت عيّنة نطاق داخل تلك القطعة (مثلاً نقطتان `0` و`1000`)، فالملفات المعتادة (تبدأ من 20 Hz) سليمة. **الإصلاح:** ردّ `hz<=0` + اختبار وحدة.
 
-### AU-30 [C] `pubspec.lock` مستبعد من Git — ✅ S4 🗓
+### AU-30 [C] `pubspec.lock` مستبعد من Git — ✅ S4 🛠
 `.gitignore:8 /pubspec.lock`؛ ليس في `git ls-files`. CI يثبّت Flutter 3.22.0 لكن الحزم `shared_preferences: ^2.2.3` تتحدد وقت البناء. **الإصلاح:** commit للـlock (توصية Flutter للتطبيقات).
 
-### AU-31 [C] API 21 مقابل DynamicsProcessing (API 28) — ⚠️ S3 🗓
+### AU-31 [C] API 21 مقابل DynamicsProcessing (API 28) — ⚠️ S3 🛠
 الحُرّاس موجودة وسليمة فيما قرأتُه (`SDK_INT >= 28` + `@TargetApi(28)`؛ `AudioDeviceCallback` خلف 23؛ `devCb: Any?` لتجنّب تحميل الصنف) ⇒ **لا أدّعي أنه سيتعطل**. لكن لا شيء **يثبت** ذلك: لا lint في CI، و`@TargetApi` نفسه **يكتم** تحذير NewApi، ولا اختبار محاكي على API<28. وأيضاً `minSdk` **غير محدَّد في سكربتاتنا**: يتبع افتراضي Flutter 3.22.0 (يُفترض 21) بلا فحص في CI.
 **الإصلاح:** `lint NewApi` + `aapt dump badging` (يتحقق minSdk=21 وuses-permission) في CI + تشغيل smoke على محاكي API 21 أو 24 x86.
 
@@ -168,9 +169,31 @@ Kotlin: `lastError` يُمسح في `startSystem/startDynamics/rebuild` فقط،
 
 **توصيتي:** A+B+C معاً كإصدار صغير **0.5.1** (لا يمس HRTF ولا النواة)، ثم `DSP_SPEC.md` مع D، ثم 0.6.0 = أول مسار صوتي كامل. السبب: B يمس جودة الصوت مباشرة (AU-18)، وA يمس صدق ما يعرضه التطبيق، وكلاهما رخيص مقارنة بأثره.
 
+## ز. حالة المعالجة في 0.5.1 (2026-11-28/29)
+
+**ما حصل فعلاً وما لم يُثبَت** (قاعدة المشروع: لا مجاملة). الدليل: `flutter analyze` نظيف، **101** اختبار Dart، **28** اختبار Kotlin (JUnit، منها 9 لـ`EffectHealth`)، Lint NewApi (مع تجربة سلبية)، فحوص الـAPK، وتشغيل على **محاكي API 34 فقط**.
+
+| البند | الحالة | ما فُعل | ما لم يُثبَت |
+|---|---|---|---|
+| AU-11 12 | 🛠 | `EffectHealth` (`native/EffectHealth.kt`): لكل مؤثر `created/applied/control`؛ `rebuild()` يفحص كل مؤثر مطلوب؛ `setControlStatusListener` لكل مؤثر؛ `create_failed` يغلب `control_lost`؛ مؤثر لم يُبلَّغ عنه يُعدّ سليماً | مسارا `create_failed`/`control_lost` للـFX **بالاختبارات فقط**؛ لم يحدث فشل حقيقي على جهاز |
+| AU-13 14 15 16 | 🛠 | Dart يقرأ نتيجة `setEnabled` والحالة (`effective`/`error`) فيعرض «لم يُفعَّل» + سبباً؛ مسح الأخطاء عند أي نجاح (`noteOk`)؛ تصفير الحالة عند إيقاف الـbackend | الشريط الجديد لم يُرَ على هاتف حقيقي |
+| AU-18 | 🛠 (جودة الصوت) | **Auto headroom** (افتراضي مفعّل، له مفتاح): `الفعلي = min(preamp, −max(gain))` على مسار System وDP وكل خانة مخرج | **لا يثبت عدم الـclipping:** يعتمد على أعلى نطاق منفرد؛ النطاقات الحقيقية متداخلة فقد يتجاوز المجموع 0 dB (أو يُخفَّض أكثر من اللازم). يخفض المستوى (قالب Bass −6 dB) ويقصّ preamp الموجب اليدوي. **لم يُقَس ولم يُسمَع** ⇒ E-13 |
+| AU-25 | 🛠 | إنشاء مؤثرات كسول: `fxProbe` (يسأل النظام عن الأنواع بلا إنشاء) و`fxStart(names)` ينشئ المطلوب فقط؛ `rebuild` يعيد فقط ما `fxOn==true` | ثبت على المحاكي (`audio_flinger`: `createEffect n=2` بعد تشغيل Bass). **أثره على Wavelet (E-10) لم يُجرَّب على هاتف** |
+| AU-26 | 🛠 | `lib/throttle.dart`: إرسال كل 50 ms، حفظ كل 400 ms، تفريغ عند `onChangeEnd`؛ Kotlin: حفظ مؤجَّل 300 ms وبثّ عند تغيّر مرئي فقط | لا قياس لحِمل J7 قبل/بعد |
+| AU-20 22 | 🛠 | إعادة تقييم عند فك القفل؛ فشل بدء الخدمة الأمامية يصفّر `wanted` ويسجّل | سلوك `ForegroundServiceDidNotStartInTime` غير مُجرَّب |
+| AU-24 28 29 | 🛠 | حالة `consentPlanned` («ممكن/غير مبني»)؛ رفض بادئة `builtin:` وتأكيد الاستبدال؛ ردّ `0 Hz` في GraphicEQ | — |
+| AU-30 | 🛠 | `pubspec.lock` مُلتزَم به | — |
+| AU-31 | 🛠 جزئي | Lint NewApi في CI؛ minSdk مثبَّت صراحةً على 21 ومفحوص بـ`aapt dump badging`؛ فحص صلاحيات الـAPK | **وجد خللاً حقيقياً** (`routeChanged` يستدعي API 23 بلا حارس) ⇒ `@TargetApi(23)`. `@TargetApi` يُصدَّق ولا يفحص من يستدعيها؛ المحاكي API 34 فقط (لا 21/24). الاكتشاف: افتراض Flutter 3.22.0 لـminSdk هو 21 فعلاً (لم يكن هناك خطأ) |
+| AU-02 | 🛠 | `ci/check_docs_version.sh`: يفشل إن لم يذكر `CHECKPOINT.md` و`MANIFEST.md` النص الكامل `X.Y.Z+N` ولا يطابق `kAppVersion` | تعلّمت أن الفحص الأول **نجح لسبب خاطئ** (الوثائق تذكر 0.5.1 كخطة) فصار يطلب `0.5.1+8` كاملاً |
+| AU-01 | ⛔ | انظر البند أعلاه (403) | — |
+| AU-32 | 🗓 مؤجَّل | لم يُنفَّذ: commit بنية تحتية منفصل لاحق (`loop.sh`: مصادقة عبر متغير بيئة لا عبر `.git/config`، `chmod 700`، redact أوسع) ثم اختبار بتشغيل صندوق جديد | — |
+
+**لم يُلمس:** AU-27 (نغمة الاختبار) 🗓، ودفعة D (06 07 08 09 10) 🗓 مع `DSP_SPEC.md`.
+
 ## و. تجارب جديدة تنتج عن التدقيق
 - **E-10 (جديدة):** هل يسحب إنشاء FX عند التشغيل (AU-25) السيطرة من Wavelet/Sound Assistant؟ الخطوات: شغّل Wavelet ثم افتح التطبيق، وانسخ سجل الأحداث (ابحث `[control]`).
 - يضاف إلى E-05 قراءة سلوك AU-11/12 (FX) بعد الإصلاح.
+- **E-13 (جديدة، 2026-11-29):** هل يكفي Auto headroom (`−max(gain)`) فعلاً دون إفراط؟ انظر `EXPERIMENTS.md`.
 
 ---
-*آخر تحديث: 2026-11-27.*
+*آخر تحديث: 2026-11-29 (حالة 0.5.1 في §ز).*
