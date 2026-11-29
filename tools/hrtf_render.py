@@ -37,7 +37,7 @@ import sys
 
 import numpy as np
 from scipy.io import wavfile
-from scipy.signal import fftconvolve, lfilter, resample_poly
+from scipy.signal import butter, fftconvolve, lfilter, resample_poly, sosfilt
 
 FS = 48000
 
@@ -131,6 +131,133 @@ def render_moving(h, s, az_fn, el_fn, block=2048):
 def virtual_speakers(h, left, right, angle):
     """Stereo -> binaural through two virtual loudspeakers at +angle (left) and -angle (right), ear level."""
     return render_static(h, [(left, +angle, 0.0), (right, -angle, 0.0)])
+
+
+# ------------------------------------------------------------------------------------------------ synthetic room
+class Room:
+    """Shoebox room for the externalization test (round 2). Listener faces +x, left = +y, up = +z (metres).
+    rt60 : reverberation time (s) -> wall reflection coefficient via Sabine.
+    drr_db : direct-to-reverberant ENERGY ratio of the whole reverberant part (early + late), same for every direction.
+    er_share : share of the reverberant energy given to the early (image-source) part, the rest is the late tail."""
+
+    def __init__(self, rt60=0.5, drr_db=0.0, dims=(6.0, 4.5, 2.8), listener=(2.3, 2.1, 1.2), order=3,
+                 er_share=0.25, tail_start=0.03):
+        self.rt60, self.drr_db, self.dims, self.listener = rt60, drr_db, dims, listener
+        self.order, self.er_share, self.tail_start = order, er_share, tail_start
+
+
+class BrirSet:
+    """Binaural room impulse responses for a source `dist` m away, built on demand per direction (cached).
+    direct = the HRIR; early part = image sources (order <= room.order), each filtered by the HRIR of ITS arrival
+    direction; late part = decaying, left/right-decorrelated noise (above 3 kHz it decays twice as fast).
+    The reverberant energy is scaled so that direct/reverberant = room.drr_db for every direction (the HRIR set is
+    level-normalized so that the direct energy is ~1). Same .pair()/.n interface as HrirSet. NOT a measured room."""
+    C = 343.0
+
+    def __init__(self, h, room, seed=1, dist=1.2, step=2.5):
+        self.h, self.room, self.dist, self.step = h, room, dist, step
+        L = np.array(room.dims, dtype=np.float64)
+        vol = float(np.prod(L))
+        surf = 2.0 * (L[0] * L[1] + L[0] * L[2] + L[1] * L[2])
+        self.alpha = min(0.9, max(0.02, 0.161 * vol / (surf * room.rt60)))
+        self.beta = math.sqrt(1.0 - self.alpha)
+        self.rev_energy = 10.0 ** (-room.drr_db / 10.0)
+        self.n_tail = int((1.15 * room.rt60 + 0.05) * FS)
+        self.n = self.n_tail + h.n + 8
+        self._cache = {}
+        N = room.order
+        self._images = []
+        for nx in range(-N, N + 1):
+            for ny in range(-N, N + 1):
+                for nz in range(-N, N + 1):
+                    for qx in (0, 1):
+                        for qy in (0, 1):
+                            for qz in (0, 1):
+                                refl = (abs(nx - qx) + abs(nx) + abs(ny - qy) + abs(ny) + abs(nz - qz) + abs(nz))
+                                if 1 <= refl <= N:
+                                    self._images.append((nx, ny, nz, qx, qy, qz, refl))
+        self.tail = self._make_tail(seed)
+
+    def _make_tail(self, seed):
+        r = self.room
+        rng = np.random.default_rng(seed)
+        n = self.n_tail
+        t = np.arange(n) / FS
+        late = np.maximum(t - r.tail_start, 0.0)
+        env_lo = np.exp(-6.91 * late / r.rt60)           # -60 dB after rt60
+        env_hi = np.exp(-6.91 * late / (0.5 * r.rt60))   # high band: half the reverberation time
+        sos_lo = butter(4, 3000.0, "low", fs=FS, output="sos")
+        sos_hi = butter(4, 3000.0, "high", fs=FS, output="sos")
+        out = np.zeros((2, n))
+        for c in range(2):
+            x = rng.standard_normal(n)
+            lo, hi = sosfilt(sos_lo, x), sosfilt(sos_hi, x)
+            out[c] = lo / lo.std() * env_lo + 0.35 * hi / hi.std() * env_hi
+        out *= np.clip((t - (r.tail_start - 0.02)) / 0.02, 0.0, 1.0)  # fade in around the tail start
+        e = 0.5 * float(np.sum(out ** 2))
+        return out * math.sqrt(self.rev_energy * (1.0 - r.er_share) / e)
+
+    def _build(self, az, el):
+        h, r = self.h, self.room
+        L, lis = np.array(r.dims, dtype=np.float64), np.array(r.listener, dtype=np.float64)
+        a, e = math.radians(az), math.radians(el)
+        src = lis + self.dist * np.array([math.cos(e) * math.cos(a), math.cos(e) * math.sin(a), math.sin(e)])
+        er = np.zeros((2, self.n))
+        for nx, ny, nz, qx, qy, qz, refl in self._images:
+            img = np.array([(1 - 2 * qx) * src[0] + 2 * nx * L[0],
+                            (1 - 2 * qy) * src[1] + 2 * ny * L[1],
+                            (1 - 2 * qz) * src[2] + 2 * nz * L[2]])
+            v = img - lis
+            d = float(np.linalg.norm(v))
+            k = int(round((d - self.dist) / self.C * FS))  # relative to the direct sound
+            hl, hr = h.pair(math.degrees(math.atan2(v[1], v[0])), math.degrees(math.asin(max(-1.0, min(1.0, v[2] / d)))))
+            g = self.beta ** refl * self.dist / d
+            er[0, k:k + h.n] += g * hl
+            er[1, k:k + h.n] += g * hr
+        e_er = 0.5 * float(np.sum(er ** 2))
+        if e_er > 0.0:
+            er *= math.sqrt(self.rev_energy * r.er_share / e_er)
+        out = er
+        out[:, :self.n_tail] += self.tail
+        dl, dr = h.pair(az, el)
+        out[0, :h.n] += dl
+        out[1, :h.n] += dr
+        return out
+
+    def pair(self, az_deg, el_deg=0.0):
+        az = ((az_deg + 180.0) % 360.0) - 180.0
+        key = (round(az / self.step) * self.step, round(el_deg / 5.0) * 5.0)
+        b = self._cache.get(key)
+        if b is None:
+            b = self._cache[key] = self._build(*key)
+        return b[0], b[1]
+
+
+def virtual_speakers_room(bl, br, left, right, angle):
+    """Stereo -> binaural through two virtual loudspeakers in a room. bl / br are BrirSets with DIFFERENT tail seeds
+    (the reverberation of two real loudspeakers is not coherent)."""
+    hl_l, hl_r = bl.pair(+angle, 0.0)
+    hr_l, hr_r = br.pair(-angle, 0.0)
+    n = max(len(left), len(right)) + bl.n - 1
+    out = np.zeros((2, n))
+    out[0, :len(left) + bl.n - 1] += fftconvolve(left, hl_l)
+    out[1, :len(left) + bl.n - 1] += fftconvolve(left, hl_r)
+    out[0, :len(right) + br.n - 1] += fftconvolve(right, hr_l)
+    out[1, :len(right) + br.n - 1] += fftconvolve(right, hr_r)
+    return out
+
+
+def room_stats(rev):
+    """rev: (2, n) reverberant part only (BRIR minus the direct HRIR). Broadband T20-based RT60 estimate (Schroeder),
+    interaural cross-correlation (|max| within +-1 ms) of the late part 50..300 ms."""
+    e = rev[0] ** 2 + rev[1] ** 2
+    edc = 10.0 * np.log10(np.maximum(np.cumsum(e[::-1])[::-1] / np.sum(e), 1e-12))
+    i5, i25 = int(np.argmax(edc < -5.0)), int(np.argmax(edc < -25.0))
+    a = rev[0, int(0.05 * FS):int(0.3 * FS)]
+    b = rev[1, int(0.05 * FS):int(0.3 * FS)]
+    den = math.sqrt(float(np.sum(a ** 2) * np.sum(b ** 2))) + 1e-30
+    iacc = max(abs(float(np.dot(a[max(0, -k):len(a) - max(0, k)], b[max(0, k):len(b) - max(0, -k)]))) for k in range(-48, 49)) / den
+    return dict(rt60_s=round(3.0 * (i25 - i5) / FS, 3), iacc_late=round(iacc, 3))
 
 
 # ------------------------------------------------------------------------------------------------ test signals
@@ -323,13 +450,76 @@ def selftest():
     d = tempfile.mkdtemp()
     rep = write_family(d, {"a": np.stack([s, s]) * 0.1, "b": np.stack([s, s]) * 3.0})
     assert abs(rep["a"]["rms_dbfs"] - rep["b"]["rms_dbfs"]) < 0.05 and rep["b"]["peak_dbfs"] <= -0.9, rep
-    print("selftest OK (OLA err %.2e, family %s)" % (err, rep))
+    # 5) synthetic room: reverberant energy = requested DRR, plausible decay, decorrelated late part, OLA path works
+    room = Room(rt60=0.4, drr_db=3.0)
+    br = BrirSet(h, room, seed=5)
+    bl, brr = br.pair(30.0, 0.0)
+    dl, dr = h.pair(30.0, 0.0)
+    rev = np.stack([bl, brr])
+    rev[0, :h.n] -= dl
+    rev[1, :h.n] -= dr
+    e_rev_db = 10.0 * math.log10(0.5 * float(np.sum(rev ** 2)))
+    assert abs(e_rev_db - (-3.0)) < 0.1, "reverberant energy %.2f dB, wanted -3.00" % e_rev_db
+    st = room_stats(rev)
+    assert 0.2 < st["rt60_s"] < 0.45 and st["iacc_late"] < 0.3, st
+    y = render_moving(br, s[:20000], lambda t: 40.0 * t, lambda t: 0.0)
+    assert np.all(np.isfinite(y)) and y.shape == (2, 20000 + br.n - 1), y.shape
+    print("selftest OK (OLA err %.2e, family %s, room %s)" % (err, rep, st))
+
+
+# ------------------------------------------------------------------------------------------------ round 2: room
+def tour_render(h, sigs, az_list):
+    tour = np.zeros((2, int((0.6 + 0.5) * FS * len(az_list)) + FS + h.n))
+    for i, az in enumerate(az_list):
+        y = render_static(h, [(sigs[i], az, 0.0)])
+        t0 = int(i * 1.1 * FS) + FS // 2
+        tour[:, t0:t0 + y.shape[1]] += y
+    return tour
+
+
+def round2(args):
+    """Externalization test, round 2: the SAME signals as round 1 (KEMAR) but inside a synthetic room."""
+    os.makedirs(args.out, exist_ok=True)
+    h = HrirSet.from_sofa(os.path.join(args.sadie, "D2/D2_HRIR_SOFA/D2_48K_24bit_256tap_FIR_SOFA.sofa"), "KEMAR")
+    rng = np.random.default_rng(3)  # same draw order as main(): identical bursts / noise as round 1
+    tour_az = [0.0, -45.0, -90.0, -135.0, 180.0, 135.0, 90.0, 45.0]
+    burst_sig = [burst(rng, 0.6) for _ in tour_az]
+    circ_turn = 7.0
+    noise = pink(int(2 * circ_turn * FS), rng)
+    scene = stereo_scene()
+    presets = {"subtle": Room(rt60=0.35, drr_db=6.0), "medium": Room(rt60=0.5, drr_db=0.0),
+               "strong": Room(rt60=0.8, drr_db=-6.0)}
+    files, report = {}, {"rooms": {}, "files": {}}
+    for i, (name, room) in enumerate(presets.items(), start=1):
+        b = BrirSet(h, room, seed=1)
+        bl, br_ = b.pair(30.0, 0.0)
+        dl, dr = h.pair(30.0, 0.0)
+        rev = np.stack([bl, br_])
+        rev[0, :h.n] -= dl
+        rev[1, :h.n] -= dr
+        st = room_stats(rev)
+        st.update(rt60_target=room.rt60, drr_db=room.drr_db, wall_alpha=round(b.alpha, 3), brir_taps=b.n)
+        report["rooms"][name] = st
+        files["R%d_tour_room_%s_KEMAR" % (i, name)] = tour_render(b, burst_sig, tour_az)
+        if name == "medium":
+            files["R4_circle_room_medium_KEMAR"] = render_moving(
+                b, noise, lambda t: -360.0 * (t % circ_turn) / circ_turn, lambda t: 0.0 if t < circ_turn else 30.0)
+        if name in ("medium", "subtle"):
+            bl2, br2 = BrirSet(h, room, seed=11), BrirSet(h, room, seed=12)  # independent tails per loudspeaker
+            files["R%d_music_room_%s_KEMAR" % (5 if name == "medium" else 6, name)] = virtual_speakers_room(
+                bl2, br2, scene[0], scene[1], 30.0)
+    report["files"].update(write_family(args.out, files))
+    with open(os.path.join(args.out, "report_round2.json"), "w") as fh:
+        json.dump(report, fh, indent=1)
+    print(json.dumps(report, indent=1))
+    return 0
 
 
 # ------------------------------------------------------------------------------------------------ main
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--selftest", action="store_true")
+    ap.add_argument("--round2", action="store_true", help="externalization test: KEMAR inside a synthetic room")
     ap.add_argument("--sadie", default="/tmp/sadie")
     ap.add_argument("--out", default="hrtf_listen")
     ap.add_argument("--input", help="optional stereo WAV to render through the virtual speakers (+-30 deg)")
@@ -337,6 +527,8 @@ def main():
     if args.selftest:
         selftest()
         return 0
+    if args.round2:
+        return round2(args)
 
     os.makedirs(args.out, exist_ok=True)
     sets = {"K": ("KEMAR", os.path.join(args.sadie, "D2/D2_HRIR_SOFA/D2_48K_24bit_256tap_FIR_SOFA.sofa")),
