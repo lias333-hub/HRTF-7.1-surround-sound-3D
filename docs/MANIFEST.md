@@ -2,7 +2,7 @@
 
 > **ما هذا الملف:** الوصف الثابت نسبياً للمشروع: ما هو، كيف هو مبني، كيف نبني ونختبر، وما الذي اتفقنا عليه. يتغير فقط عندما تتغير البنية أو القرارات أو طريقة العمل.
 > **الملفات الشقيقة:** `CHECKPOINT.md` (أين وصلنا الآن وماذا بعد) · `NOTEBOOK.md` (الدفتر الزمني الكامل) · `IDEAS_REGISTRY.md` (سجل الأفكار وحكمنا على كل فكرة) · `AUDIT.md` (سجل التدقيق: كل ملاحظة بدليلها وحالتها) · `EXPERIMENTS.md` (سجل التجارب: فرضية → قراءة من السجل → قرار).
-> **آخر تحديث:** 2026-11-29 · **الإصدار:** v0.5.1 (build 8) — `0.5.1+8` · **HEAD (كود) وقت الكتابة:** `e236fa6` (قد يتقدم بـcommits توثيق فقط)
+> **آخر تحديث:** 2026-11-30 · **الإصدار:** v0.5.1 (build 8) — `0.5.1+8` · **HEAD (كود) وقت الكتابة:** `e236fa6` (قد يتقدم بـcommits توثيق فقط)
 > **قاعدة التحديث:** يُحدَّث هذا الملف عند أي تغيير في البنية أو القرارات أو الأدوات، ويُذكر التغيير في سطر بقسم «سجل تغييرات المانيفست» أسفله.
 
 ---
@@ -152,6 +152,8 @@ native/                   ملفات Kotlin والـManifest (تُنسخ إلى 
   test/OutputRoutingTest.kt (10) · test/EventLogTest.kt (7) · test/NativeCoreTest.kt (2) · test/EffectHealthTest.kt (9)   اختبارات JUnit (28) (تُنسخ إلى android/app/src/test عند البناء)
 test/                     9 ملفات اختبار Dart، 101 اختبار كلها تنجح (منها `throttle_test.dart` الجديد)
 tools/gen_golden.py       يولّد متجهات golden (scipy) إلى native/cpp/test/golden.h
+tools/fetch_sadie.sh      يحمّل مجموعتَي SADIE II (D1 KU100 وD2 KEMAR) عند الطلب. Apache-2.0، البيانات غير مخزَّنة بالمستودع
+tools/hrtf_render.py      مرجع Python لاستماع HRTF (يصبح golden لنواة HRTF): جولة 1 جاف، `--round2` غرفة محاكاة، `--selftest` بلا بيانات
 ci/
   prepare_android.sh      يولّد android/ (غير مُلتزَم به) ويُسقط native/*.kt فوقه، وينسخ مفتاح التوقيع الثابت إلى ~/.android/debug.keystore، وينسخ native/cpp ويضيف كتلة CMake إلى build.gradle (تُحذف وتُضاف من جديد كل مرة؛ ABIs محصورة بـ3)
   check_signing.sh        يفشل إن لم يكن الـAPK موقّعاً بالمفتاح التجريبي الثابت (يُشغَّل في build.yml)
@@ -257,3 +259,4 @@ ci/devshell/client.sh status | stop
 - 2026-11-27 (13:23): القرار 9 «الجوهري أولاً»؛ باكلوغ الواجهة مؤجّل (`CHECKPOINT` §5ب)؛ تجربتان جديدتان E-11 وE-12 في `EXPERIMENTS.md`.
 - 2026-11-27: ملف جديد `AUDIT.md` (سجل التدقيق) بعد فحص مراجعة ChatGPT لـv0.5.0 على الكود؛ قاعدة «وثائق الإصدار مع commit الإصدار + وسم الإصدار» (§6.4)؛ E-08 ثبت وE-10 جديدة في `EXPERIMENTS.md`.
 - 2026-11-29: تحديث لـv0.5.1+8 (EffectHealth، إنشاء FX كسول، Auto headroom، throttle، بوابات CI: lint/minSdk/صلاحيات/إصدار الوثائق، `pubspec.lock` مُلتزَم به). أُزيل التقييد «Bypass يغطي EQ فقط». وسم الإصدار بانتظار المستخدم (403).
+- 2026-11-30: أداتان جديدتان `tools/fetch_sadie.sh` و`tools/hrtf_render.py` (استماع HRTF، لا تغيير بالتطبيق)؛ تجربة جديدة E-14 (HRTF جاف لم يُخرج الصوت من الرأس)؛ «Room Simulation» ترتفع من ⏸ إلى 🔬 في `IDEAS_REGISTRY`.
