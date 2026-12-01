@@ -228,7 +228,7 @@ ci/devshell/client.sh status | stop
 
 | الجهاز | المواصفات | الحالة |
 |---|---|---|
-| Samsung Galaxy J7 Pro (SM-J730F) | أندرويد 9 (API 28)، **armeabi-v7a فقط (32-bit)**، مخرج 48000 Hz / 240 إطار، Equalizer النظام **5 نطاقات** ±15 dB، 23 مؤثراً منها Samsung SoundAlive+/MySpace/MySound/SoundBoosterPlus/VR360Audio وAOSP Dynamics Processing | الجهاز الرئيسي للاختبار |
+| Samsung Galaxy J7 Pro (SM-J730F) | أندرويد 9 (API 28)، **armeabi-v7a فقط (32-bit)**، مخرج 48000 Hz / 240 إطار، Equalizer النظام **5 نطاقات** ±15 dB، 23 مؤثراً منها Samsung SoundAlive+/MySpace/MySound/SoundBoosterPlus/VR360Audio وAOSP Dynamics Processing | الجهاز الرئيسي للاختبار (استماع E-14 عليه بسلك 3.5 ملم مع FX-03، 2026-12-01) |
 | POCO C71 | أندرويد 15 Go (بحسب ملف ChatGPT) | تقرير الجهاز لم يصل بعد |
 | محاكي أندرويد 14 (API 34) على dev-shell | لا يمكنه محاكاة توصيل سماعة | للتحقق من البناء والواجهة والخدمة |
 | سماعة FX-03 (ألعاب، ≈ $8) | 3.5mm + USB-A، ستيريو، 40mm | سماعته الأساسية. يعدّلها بنفسه في Wavelet (Legacy FX) |
