@@ -1,8 +1,8 @@
 # Directional Audio — MANIFEST (الهوية الثابتة للمشروع)
 
 > **ما هذا الملف:** الوصف الثابت نسبياً للمشروع: ما هو، كيف هو مبني، كيف نبني ونختبر، وما الذي اتفقنا عليه. يتغير فقط عندما تتغير البنية أو القرارات أو طريقة العمل.
-> **الملفات الشقيقة:** `CHECKPOINT.md` (أين وصلنا الآن وماذا بعد) · `NOTEBOOK.md` (الدفتر الزمني الكامل) · `IDEAS_REGISTRY.md` (سجل الأفكار وحكمنا على كل فكرة) · `AUDIT.md` (سجل التدقيق: كل ملاحظة بدليلها وحالتها) · `EXPERIMENTS.md` (سجل التجارب: فرضية → قراءة من السجل → قرار).
-> **آخر تحديث:** 2026-11-30 · **الإصدار:** v0.5.1 (build 8) — `0.5.1+8` · **HEAD (كود) وقت الكتابة:** `e236fa6` (قد يتقدم بـcommits توثيق فقط)
+> **الملفات الشقيقة:** `CHECKPOINT.md` (أين وصلنا الآن وماذا بعد) · `NOTEBOOK.md` (الدفتر الزمني الكامل) · `IDEAS_REGISTRY.md` (سجل الأفكار وحكمنا على كل فكرة) · `AUDIT.md` (سجل التدقيق: كل ملاحظة بدليلها وحالتها) · `EXPERIMENTS.md` (سجل التجارب: فرضية → قراءة من السجل → قرار) · `RISKS.md` (سجل العوائق المتوقعة: كل عائق بدليله ومستوى الدليل وخطورته وما نفعله).
+> **آخر تحديث:** 2026-12-01 · **الإصدار:** v0.5.1 (build 8) — `0.5.1+8` · **HEAD (كود) وقت الكتابة:** `e236fa6` (قد يتقدم بـcommits توثيق فقط)
 > **قاعدة التحديث:** يُحدَّث هذا الملف عند أي تغيير في البنية أو القرارات أو الأدوات، ويُذكر التغيير في سطر بقسم «سجل تغييرات المانيفست» أسفله.
 
 ---
@@ -154,6 +154,7 @@ test/                     9 ملفات اختبار Dart، 101 اختبار كل
 tools/gen_golden.py       يولّد متجهات golden (scipy) إلى native/cpp/test/golden.h
 tools/fetch_sadie.sh      يحمّل مجموعتَي SADIE II (D1 KU100 وD2 KEMAR) عند الطلب. Apache-2.0، البيانات غير مخزَّنة بالمستودع
 tools/hrtf_render.py      مرجع Python لاستماع HRTF (يصبح golden لنواة HRTF): جولة 1 جاف، `--round2` غرفة محاكاة، `--selftest` بلا بيانات
+tools/check_ext.py        فحص موضوعي لملفات tour المُسلَّمة (IACC بين الأذنين، الإزاحة، محتوى الترددات العالية)؛ لا يقيس الخروج من الرأس
 ci/
   prepare_android.sh      يولّد android/ (غير مُلتزَم به) ويُسقط native/*.kt فوقه، وينسخ مفتاح التوقيع الثابت إلى ~/.android/debug.keystore، وينسخ native/cpp ويضيف كتلة CMake إلى build.gradle (تُحذف وتُضاف من جديد كل مرة؛ ABIs محصورة بـ3)
   check_signing.sh        يفشل إن لم يكن الـAPK موقّعاً بالمفتاح التجريبي الثابت (يُشغَّل في build.yml)
@@ -166,7 +167,7 @@ ci/
 .github/workflows/
   build.yml               CI على push إلى main: analyze + test + build APK
   dev-shell.yml           الصندوق التفاعلي على فرع dev-shell
-docs/                     هذه الملفات (MANIFEST، CHECKPOINT، NOTEBOOK، IDEAS_REGISTRY، EXPERIMENTS، AUDIT)
+docs/                     هذه الملفات (MANIFEST، CHECKPOINT، NOTEBOOK، IDEAS_REGISTRY، EXPERIMENTS، AUDIT، RISKS)
 pubspec.yaml              الاسم directional_audio، 0.5.1+8، تبعية وحيدة: shared_preferences ^2.2.3
 ```
 
@@ -260,3 +261,4 @@ ci/devshell/client.sh status | stop
 - 2026-11-27: ملف جديد `AUDIT.md` (سجل التدقيق) بعد فحص مراجعة ChatGPT لـv0.5.0 على الكود؛ قاعدة «وثائق الإصدار مع commit الإصدار + وسم الإصدار» (§6.4)؛ E-08 ثبت وE-10 جديدة في `EXPERIMENTS.md`.
 - 2026-11-29: تحديث لـv0.5.1+8 (EffectHealth، إنشاء FX كسول، Auto headroom، throttle، بوابات CI: lint/minSdk/صلاحيات/إصدار الوثائق، `pubspec.lock` مُلتزَم به). أُزيل التقييد «Bypass يغطي EQ فقط». وسم الإصدار بانتظار المستخدم (403).
 - 2026-11-30: أداتان جديدتان `tools/fetch_sadie.sh` و`tools/hrtf_render.py` (استماع HRTF، لا تغيير بالتطبيق)؛ تجربة جديدة E-14 (HRTF جاف لم يُخرج الصوت من الرأس)؛ «Room Simulation» ترتفع من ⏸ إلى 🔬 في `IDEAS_REGISTRY`.
+- 2026-12-01: أداة `tools/check_ext.py`؛ **ملف جديد `docs/RISKS.md`** (سجل العوائق المتوقعة، 27 بنداً)؛ E-14 يُضاف له بحث الأسباب وقياس IACC للملفات المُسلَّمة؛ لا تغيير بالكود ولا بالتطبيق.
