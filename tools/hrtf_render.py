@@ -13,6 +13,9 @@ What it does
        stereo  : a synthetic stereo scene through two virtual loudspeakers (+-30 deg, and +-45 deg wide variant)
        ref     : the same stereo scene untouched (A/B reference, level-matched)
   3. Prints sanity checks (ITD/ILD, left-right symmetry, loudness match) so nothing is judged blindly.
+  4. --round2: the same signals inside a synthetic room.  --round3: FAMILIAR content (door knock + EDM stand-in, or --input)
+     through (S1) 2 virtual speakers, (S2) + room, (S3) 6 virtual speakers = enveloping field, (S4) both; knock tours K1-K3
+     (dry / room / non-symmetrized HRIR). One variable per step; prints an IACC cue table (not a proof of externalization).
 
 Conventions
   SOFA SimpleFreeFieldHRIR: azimuth grows counter-clockwise seen from above (LEFT = +90), elevation up = +,
@@ -46,8 +49,9 @@ FS = 48000
 class HrirSet:
     """Direction lookup over a measured grid. ir: (M, 2, N); pos: (M, 3) = az, el (deg), r (m)."""
 
-    def __init__(self, ir, pos, name):
+    def __init__(self, ir, pos, name, symmetrize=True):
         self.name = name
+        self.symmetrize = symmetrize  # False (round 3): use the measured direction as is, no mirror / no median averaging
         self.ir = np.asarray(ir, dtype=np.float64)
         self.pos = np.asarray(pos, dtype=np.float64)
         assert self.ir.ndim == 3 and self.ir.shape[1] == 2
@@ -63,7 +67,7 @@ class HrirSet:
         self.gain = 1.0 / math.sqrt(float(np.mean(e)))
 
     @staticmethod
-    def from_sofa(path, name):
+    def from_sofa(path, name, symmetrize=True):
         import h5py  # lazy: only the SOFA loader needs it
         with h5py.File(path, "r") as f:
             ir = np.array(f["Data.IR"][:], dtype=np.float64)
@@ -74,7 +78,7 @@ class HrirSet:
             raise ValueError("expected %d Hz, got %s" % (FS, fs))
         if np.any(delay != 0):
             raise ValueError("non-zero Data.Delay not supported (delay is expected to be inside the IR)")
-        return HrirSet(ir, pos, name)
+        return HrirSet(ir, pos, name, symmetrize)
 
     def nearest(self, az_deg, el_deg):
         a, e = math.radians(az_deg), math.radians(el_deg)
@@ -82,7 +86,11 @@ class HrirSet:
         return int(np.argmax(self.vec @ v))
 
     def pair(self, az_deg, el_deg=0.0):
-        """(h_left, h_right) for a direction. -az is the exact mirror of +az (ears swapped)."""
+        """(h_left, h_right) for a direction. Symmetrized (default): -az is the exact mirror of +az (ears swapped) and the
+        median plane is ear-averaged. Not symmetrized: the nearest measured direction, untouched."""
+        if not self.symmetrize:
+            i = self.nearest(az_deg, el_deg)
+            return self.ir[i, 0] * self.gain, self.ir[i, 1] * self.gain
         az = (az_deg + 180.0) % 360.0 - 180.0
         mirror = az < 0
         a = -az if mirror else az
@@ -464,6 +472,27 @@ def selftest():
     assert 0.2 < st["rt60_s"] < 0.45 and st["iacc_late"] < 0.3, st
     y = render_moving(br, s[:20000], lambda t: 40.0 * t, lambda t: 0.0)
     assert np.all(np.isfinite(y)) and y.shape == (2, 20000 + br.n - 1), y.shape
+    # 6) round-3 pieces: stimuli finite and sane; decorrelator = unit energy + low correlation; 6 feeds; raw lookup;
+    #    the IACC meter reads 1 for identical ears and ~0 for unrelated noise
+    kn = door_knock(np.random.default_rng(2))
+    assert np.all(np.isfinite(kn)) and 0.5 < np.max(np.abs(kn)) < 1.6, np.max(np.abs(kn))
+    sc = familiar_scene(np.random.default_rng(6))
+    assert sc.shape[0] == 2 and np.all(np.isfinite(sc)) and 12 * FS < sc.shape[1] < 20 * FS, sc.shape
+    assert abs(float(np.max(np.abs(sc))) - 0.9) < 1e-9
+    d = decorrelator(np.random.default_rng(3))
+    assert abs(float(np.sum(d ** 2)) - 1.0) < 1e-9
+    xn = np.random.default_rng(4).standard_normal(48000)
+    yn = fftconvolve(xn, d)[:len(xn)]
+    cc = max(abs(float(np.dot(xn[max(0, -k):len(xn) - max(0, k)], yn[max(0, k):len(yn) - max(0, -k)])))
+             for k in range(-48, 49)) / (np.linalg.norm(xn) * np.linalg.norm(yn))
+    assert cc < 0.35, "decorrelator correlation %.2f" % cc
+    feeds = upmix_envelop(xn, xn[::-1].copy(), np.random.default_rng(5))
+    assert [a for _, a in feeds] == [30.0, -30.0, 100.0, -100.0, 140.0, -140.0] and all(len(s) == len(xn) for s, _ in feeds)
+    hn = HrirSet(ir2, pos, "raw", symmetrize=False)
+    a, b = hn.pair(-20.0), hn.pair(20.0)
+    assert np.array_equal(a[0], hn.ir[hn.nearest(-20.0, 0.0), 0] * hn.gain) and not np.array_equal(a[0], b[1])
+    assert iacc_report(np.stack([xn, xn]))["all"] > 0.99
+    assert iacc_report(np.stack([xn, np.random.default_rng(8).standard_normal(48000)]))["all"] < 0.1
     print("selftest OK (OLA err %.2e, family %s, room %s)" % (err, rep, st))
 
 
@@ -515,20 +544,247 @@ def round2(args):
     return 0
 
 
+# ------------------------------------------------------------------------------------------------ round 3: familiar content
+# Why: the user judged the noise bursts of rounds 1-2 uninformative (2026-12-03). A clip he hears OUTSIDE his head (a door
+# knock, then dense EDM/rap, "plays from all directions at once", not moving) points at (a) the stimulus and (b) an
+# enveloping field instead of one point source. Round 3 changes ONE variable per file step:
+#   S1 dry 2 virtual speakers  -> S2 + room            (variable: room)
+#   S1 dry 2 virtual speakers  -> S3 6 virtual speakers (variable: enveloping field; dry)
+#   S3                         -> S4 + room            (variable: room, on the enveloping field)
+#   K1 dry knock tour          -> K2 + room, K3 non-symmetrized HRIR (variable: room / median-plane symmetrization)
+def door_knock(rng, n_knocks=3, gap=0.27, tail=0.55):
+    """Mono wooden-door knock (synthetic): per knock a short low-passed noise impact plus damped panel modes."""
+    out = np.zeros(int((gap * (n_knocks - 1) + tail + 0.05) * FS))
+    sos = butter(2, 2500.0, "low", fs=FS, output="sos")
+    modes = ((118.0, 1.0, 0.060), (176.0, 0.7, 0.045), (265.0, 0.5, 0.035), (410.0, 0.35, 0.025), (690.0, 0.2, 0.018))
+    nk = int(tail * FS)
+    tt = np.arange(nk) / FS
+    for k in range(n_knocks):
+        k_amp = (1.0, 0.8, 0.92)[k % 3] * (1.0 + 0.05 * rng.standard_normal())
+        body = np.zeros(nk)
+        for f, a, tau in modes:
+            body += a * np.sin(2.0 * np.pi * f * (1.0 + 0.03 * rng.standard_normal()) * tt) * np.exp(-tt / tau)
+        click = sosfilt(sos, rng.standard_normal(nk)) * np.exp(-tt / 0.003)
+        y = body / np.max(np.abs(body)) + 0.9 * click / np.max(np.abs(click))
+        y *= k_amp / np.max(np.abs(y))
+        i = max(0, int((k * gap + 0.008 * rng.standard_normal()) * FS))  # human timing jitter
+        m = min(nk, len(out) - i)
+        out[i:i + m] += y[:m]
+    return out
+
+
+def edm_loop(rng, bars=6, bpm=128.0):
+    """Synthetic EDM-style stereo loop (2, n): 4-on-the-floor kick, clap, hats, off-beat bass, supersaw pad, arpeggio.
+    Arrangement: bars 1-2 kick/hats/bass; 3-4 + clap/pad; 5-6 + arpeggio. NO vocals (a rap voice cannot be synthesised
+    honestly) -- this is a stand-in, not a substitute for the user's real clip."""
+    beat = 60.0 / bpm
+    n = int((bars * 4 * beat + 0.8) * FS)
+    out = np.zeros((2, n))
+    t = np.arange(n) / FS
+    duck = 1.0 - 0.8 * np.exp(-np.mod(t, beat) / 0.10)  # sidechain pump, restarts at every kick
+    # kick
+    tk = np.arange(int(0.30 * FS)) / FS
+    kick = (np.sin(2 * np.pi * (45.0 * tk + 90.0 * (1 - np.exp(-35.0 * tk)) / 35.0)) * np.exp(-tk * 13.0)
+            + 0.3 * np.exp(-tk * 400.0) * np.sin(2 * np.pi * 3000.0 * tk))
+    for b in range(bars * 4):
+        place(out, np.stack([0.9 * kick, 0.9 * kick]), b * beat)
+    # clap on beats 2 and 4 from bar 3
+    sos_bp = butter(2, [900.0, 3500.0], "band", fs=FS, output="sos")
+    tc = np.arange(int(0.22 * FS)) / FS
+    env = 0.45 * np.exp(-tc / 0.09)
+    for d in (0.0, 0.009, 0.019):
+        env = env + np.where(tc >= d, np.exp(-np.maximum(tc - d, 0.0) / 0.010), 0.0)
+    for b in range(2 * 4, bars * 4):
+        if b % 2 == 1:
+            common = rng.standard_normal(len(tc))
+            y = np.stack([sosfilt(sos_bp, 0.8 * common + 0.45 * rng.standard_normal(len(tc))) * env for _ in range(2)])
+            place(out, 0.5 * y / np.max(np.abs(y)), b * beat)
+    # hats: off-beat 8ths, every second one open
+    sos_hp = butter(2, 7000.0, "high", fs=FS, output="sos")
+    for i in range(bars * 8):
+        if i % 2 == 0:
+            continue
+        open_ = (i // 2) % 2 == 1
+        nh = int((0.14 if open_ else 0.05) * FS)
+        hat = sosfilt(sos_hp, rng.standard_normal(nh)) * np.exp(-np.arange(nh) / FS / (0.07 if open_ else 0.015))
+        place(out, pan(0.22 * hat / np.max(np.abs(hat)), -0.35 if open_ else 0.35), i * beat / 2.0)
+    # bass: off-beat 8ths, root follows the chord of the bar
+    roots = (55.0, 43.65, 65.41, 49.0)  # A1 F1 C2 G1
+    bass_sig = np.zeros(n)
+    tb = np.arange(int(0.24 * FS)) / FS
+    envb = np.minimum(1.0, tb / 0.004) * np.exp(-tb * 7.0)
+    for i in range(bars * 8):
+        if i % 2 == 0:
+            continue
+        r = roots[(i // 8) % 4]
+        bnote = (np.sin(2 * np.pi * r * tb) + 0.45 * np.sin(4 * np.pi * r * tb) + 0.2 * np.sin(6 * np.pi * r * tb)) * envb
+        j0 = int(i * beat / 2.0 * FS)
+        m = min(len(bnote), n - j0)
+        bass_sig[j0:j0 + m] += bnote[:m]
+    out += 0.5 * bass_sig
+    # pad: 5 detuned saws per chord note, spread over the stereo field, from bar 3
+    chords = ((220.0, 261.63, 329.63), (174.61, 220.0, 261.63), (261.63, 329.63, 392.0), (196.0, 246.94, 293.66))
+    pad = np.zeros((2, n))
+    for bar in range(2, bars):
+        dur = 4 * beat + 0.3
+        tt = np.arange(int(dur * FS)) / FS
+        envp = np.minimum(1.0, tt / 0.25) * np.minimum(1.0, (dur - tt) / 0.3)
+        seg = np.zeros((2, len(tt)))
+        for f in chords[bar % 4]:
+            for dc, p in zip((-13.0, -6.0, 0.0, 6.0, 13.0), (-0.8, -0.4, 0.0, 0.4, 0.8)):
+                saw = 2.0 * np.mod(f * 2.0 ** (dc / 1200.0) * tt + rng.uniform(), 1.0) - 1.0
+                seg += pan(saw, p) * 0.05
+        place(pad, seg * envp, bar * 4 * beat)
+    out += sosfilt(butter(2, 3500.0, "low", fs=FS, output="sos"), pad, axis=1) * duck
+    # arpeggio (16ths) from bar 5
+    for j in range(bars * 16):
+        bar = j // 16
+        if bar < 4:
+            continue
+        note = chords[bar % 4][(0, 1, 2, 1)[j % 4]] * (4.0 if (j // 4) % 2 else 2.0)
+        th = j * beat / 4.0
+        place(out, pan(0.2 * ks_pluck(note, 0.35, rng, decay=0.994), 0.7 * math.sin(2 * math.pi * th / 6.0)), th)
+    return out
+
+
+def familiar_scene(rng):
+    """~14 s stereo: a door knock (centre), then 2.4 s later the synthetic EDM loop."""
+    k = door_knock(rng)
+    e = edm_loop(rng)
+    out = np.zeros((2, int(2.4 * FS) + e.shape[1]))
+    place(out, np.stack([0.8 * k, 0.8 * k]), 0.35)
+    place(out, e, 2.4)
+    return out / float(np.max(np.abs(out))) * 0.9
+
+
+def decorrelator(rng, n=2048, tau=0.008):
+    """Short random-phase FIR (unit energy, magnitude ~flat on average, spread over a few ms): decorrelates a copy of a
+    signal for the ambience feeds without a perceptible echo."""
+    ph = rng.uniform(0.0, 2.0 * np.pi, n // 2 + 1)
+    ph[0] = ph[-1] = 0.0
+    ir = np.fft.irfft(np.exp(1j * ph), n) * np.exp(-np.arange(n) / FS / tau)
+    return ir / math.sqrt(float(np.sum(ir ** 2)))
+
+
+def upmix_envelop(left, right, rng, side_db=-3.0, rear_db=-5.0, hp_hz=200.0):
+    """Stereo -> 6 virtual-speaker feeds: front L/R (+-30, untouched) plus decorrelated, high-passed copies of L and R at
+    the sides (+-100, side_db) and rear (+-140, rear_db). Experimental 'enveloping field', NOT a 7.1 upmixer."""
+    hp = butter(2, hp_hz, "high", fs=FS, output="sos")
+    feeds = [(left, 30.0), (right, -30.0)]
+    for x, az, g_db in ((left, 100.0, side_db), (right, -100.0, side_db), (left, 140.0, rear_db), (right, -140.0, rear_db)):
+        y = sosfilt(hp, fftconvolve(x, decorrelator(rng))[:len(x)]) * 10.0 ** (g_db / 20.0)
+        feeds.append((y, az))
+    return feeds
+
+
+def render_static_multi(sets, sources):
+    """sets[i] (HrirSet or BrirSet) renders sources[i] = (signal, az) at ear level."""
+    n = max(len(s) for s, _ in sources) + max(b.n for b in sets) - 1
+    out = np.zeros((2, n))
+    for b, (s, az) in zip(sets, sources):
+        hl, hr = b.pair(az, 0.0)
+        m = len(s) + b.n - 1
+        out[0, :m] += fftconvolve(s, hl)
+        out[1, :m] += fftconvolve(s, hr)
+    return out
+
+
+def knock_tour(b, sig, az_list, spacing=2.0):
+    """The SAME knock at each direction in turn. b: HrirSet or BrirSet."""
+    out = np.zeros((2, int(spacing * FS * len(az_list)) + b.n + len(sig)))
+    for i, az in enumerate(az_list):
+        y = render_static(b, [(sig, az, 0.0)])
+        t0 = int((0.4 + i * spacing) * FS)
+        out[:, t0:t0 + y.shape[1]] += y
+    return out
+
+
+def iacc_report(y, win=0.5):
+    """Median over active 0.5 s windows of the interaural cross-correlation (|max| within +-1 ms): broadband / <1.5 kHz /
+    >3 kHz. 1.0 = identical at both ears, ~0 = unrelated. A CUE measurement, not a measurement of externalization."""
+    bands = {"all": y, "lo": sosfilt(butter(4, 1500.0, "low", fs=FS, output="sos"), y, axis=1),
+             "hi": sosfilt(butter(4, 3000.0, "high", fs=FS, output="sos"), y, axis=1)}
+
+    def one(a, b):
+        den = math.sqrt(float(np.sum(a ** 2) * np.sum(b ** 2))) + 1e-30
+        return max(abs(float(np.dot(a[max(0, -k):len(a) - max(0, k)], b[max(0, k):len(b) - max(0, -k)])))
+                   for k in range(-48, 49)) / den
+
+    w, vals, thr = int(win * FS), {"all": [], "lo": [], "hi": []}, 10.0 ** (-45.0 / 20.0) * rms(y)
+    for s in range(0, y.shape[1] - w + 1, w):
+        if rms(y[:, s:s + w]) < thr:
+            continue
+        for k, x in bands.items():
+            vals[k].append(one(x[0, s:s + w], x[1, s:s + w]))
+    return {k: (round(float(np.median(v)), 2) if v else None) for k, v in vals.items()}
+
+
+def round3(args):
+    """Round 3: familiar content instead of noise; one variable per step (room / enveloping field / asymmetric HRIR)."""
+    os.makedirs(args.out, exist_ok=True)
+    path = os.path.join(args.sadie, "D2/D2_HRIR_SOFA/D2_48K_24bit_256tap_FIR_SOFA.sofa")
+    h = HrirSet.from_sofa(path, "KEMAR")
+    h_asym = HrirSet.from_sofa(path, "KEMAR-asym", symmetrize=False)
+    rng = np.random.default_rng(31)
+    knock = door_knock(rng)
+    scene = familiar_scene(rng)
+    room = Room(rt60=0.5, drr_db=0.0)  # = the 'medium' room of round 2
+
+    def chain(tag, x):
+        out = {"%s0_original" % tag: x,
+               "%s1_dry_stereo30_KEMAR" % tag: virtual_speakers(h, x[0], x[1], 30.0)}
+        out["%s2_room_stereo30_KEMAR" % tag] = virtual_speakers_room(
+            BrirSet(h, room, seed=11), BrirSet(h, room, seed=12), x[0], x[1], 30.0)  # independent tail per speaker
+        feeds = upmix_envelop(x[0], x[1], np.random.default_rng(77))
+        out["%s3_dry_envelop6_KEMAR" % tag] = render_static_multi([h] * 6, feeds)
+        out["%s4_room_envelop6_KEMAR" % tag] = render_static_multi(
+            [BrirSet(h, room, seed=41 + i) for i in range(6)], feeds)
+        return out
+
+    music = chain("S", scene)
+    if args.input:
+        sr, x = wavfile.read(args.input)
+        x = to_float(x)
+        x = np.stack([x, x]) if x.ndim == 1 else x.T[:2]
+        if sr != FS:
+            g = math.gcd(sr, FS)
+            x = resample_poly(x, FS // g, sr // g, axis=1)
+        music.update(chain("C", x))
+    kaz = [0.0, 90.0, 180.0, -90.0]  # front, LEFT, back, right (SOFA: +90 = left)
+    knocks = {"K1_knock_dry_KEMAR": knock_tour(h, knock, kaz),
+              "K2_knock_room_KEMAR": knock_tour(BrirSet(h, room, seed=1), knock, kaz),
+              "K3_knock_dry_asym_KEMAR": knock_tour(h_asym, knock, kaz)}
+    report = {"files": {}}
+    for fam in (music, knocks):
+        rep = write_family(args.out, fam)
+        for k, v in rep.items():
+            v["iacc"] = iacc_report(fam[k])
+        report["files"].update(rep)
+    with open(os.path.join(args.out, "report_round3.json"), "w") as fh:
+        json.dump(report, fh, indent=1)
+    print(json.dumps(report, indent=1))
+    return 0
+
+
 # ------------------------------------------------------------------------------------------------ main
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--selftest", action="store_true")
     ap.add_argument("--round2", action="store_true", help="externalization test: KEMAR inside a synthetic room")
+    ap.add_argument("--round3", action="store_true",
+                    help="familiar content (knock + EDM stand-in): room / enveloping 6-speaker field / asymmetric HRIR")
     ap.add_argument("--sadie", default="/tmp/sadie")
     ap.add_argument("--out", default="hrtf_listen")
-    ap.add_argument("--input", help="optional stereo WAV to render through the virtual speakers (+-30 deg)")
+    ap.add_argument("--input", help="optional stereo WAV to render through the virtual speakers (+-30 deg); with "
+                                    "--round3 it also gets the 5 round-3 variants (files C0..C4)")
     args = ap.parse_args()
     if args.selftest:
         selftest()
         return 0
     if args.round2:
         return round2(args)
+    if args.round3:
+        return round3(args)
 
     os.makedirs(args.out, exist_ok=True)
     sets = {"K": ("KEMAR", os.path.join(args.sadie, "D2/D2_HRIR_SOFA/D2_48K_24bit_256tap_FIR_SOFA.sofa")),
