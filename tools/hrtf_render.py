@@ -80,6 +80,44 @@ class HrirSet:
             raise ValueError("non-zero Data.Delay not supported (delay is expected to be inside the IR)")
         return HrirSet(ir, pos, name, symmetrize)
 
+    def diffuse_field(self, n_fft=4096, smooth_oct=1.0 / 3.0):
+        """Direction-averaged (power, both ears, cos(elevation)-weighted) magnitude of the set, fractional-octave smoothed.
+        Returns (freqs, magnitude) on the rfft grid of n_fft."""
+        w = np.cos(np.radians(self.pos[:, 1]))
+        w = w / np.sum(w)
+        H = np.fft.rfft(self.ir, n_fft, axis=2)
+        P = np.sum(w[:, None, None] * np.abs(H) ** 2, axis=0).mean(axis=0)
+        f = np.fft.rfftfreq(n_fft, 1.0 / FS)
+        cs = np.concatenate([[0.0], np.cumsum(P)])
+        lo = np.searchsorted(f, f / 2.0 ** (smooth_oct / 2.0), side="left")
+        hi = np.maximum(np.searchsorted(f, f * 2.0 ** (smooth_oct / 2.0), side="right"), np.arange(len(f)) + 1)
+        return f, np.sqrt((cs[hi] - cs[lo]) / (hi - lo))
+
+    def df_equalized(self, n_taps=96, max_boost_db=12.0, max_cut_db=-18.0, f_lo=250.0, f_hi=14000.0, n_fft=4096):
+        """New HrirSet whose direction-averaged response is flat between f_lo and f_hi (classic diffuse-field equalization:
+        for headphones that are themselves tuned to a diffuse-field target). Min-phase FIR (cepstral method), tapering to
+        no correction below f_lo / above f_hi; reference level = mean over 300..800 Hz so the low end keeps its level."""
+        f, mag = self.diffuse_field(n_fft)
+        ref = float(np.sqrt(np.mean(mag[(f >= 300.0) & (f <= 800.0)] ** 2)))
+        g_db = np.clip(20.0 * np.log10(ref / np.maximum(mag, 1e-9)), max_cut_db, max_boost_db)
+        # raised-cosine taper of the correction (in log frequency) over one octave below f_lo and above f_hi
+        lf = np.log2(np.maximum(f, 1.0))
+        t_lo = np.clip((lf - math.log2(f_lo / 2.0)) / 1.0, 0.0, 1.0)
+        t_hi = np.clip((math.log2(f_hi * 2.0) - lf) / 1.0, 0.0, 1.0)
+        g_db *= (0.5 - 0.5 * np.cos(np.pi * t_lo)) * (0.5 - 0.5 * np.cos(np.pi * t_hi))
+        logmag = np.log(10.0 ** (g_db / 20.0))
+        full = np.concatenate([logmag, logmag[-2:0:-1]])            # even-symmetric log-magnitude, length n_fft
+        c = np.fft.ifft(full).real                                    # real cepstrum
+        cm = np.zeros_like(c)
+        cm[0], cm[n_fft // 2] = c[0], c[n_fft // 2]
+        cm[1:n_fft // 2] = 2.0 * c[1:n_fft // 2]                      # fold -> minimum phase
+        eq = np.fft.ifft(np.exp(np.fft.fft(cm))).real[:n_taps].copy()
+        eq[n_taps // 2:] *= 0.5 + 0.5 * np.cos(np.pi * np.arange(n_taps - n_taps // 2) / (n_taps - n_taps // 2))
+        ir = np.stack([np.stack([np.convolve(self.ir[i, c_], eq) for c_ in range(2)]) for i in range(len(self.ir))])
+        out = HrirSet(ir, self.pos, self.name + "-DF", self.symmetrize)
+        out.df_curve_db = {int(fc): round(float(np.interp(fc, f, g_db)), 1) for fc in (200, 400, 800, 1250, 1600, 2000, 3150, 5000, 8000, 12000, 16000)}
+        return out
+
     def nearest(self, az_deg, el_deg):
         a, e = math.radians(az_deg), math.radians(el_deg)
         v = np.array([math.cos(e) * math.cos(a), math.cos(e) * math.sin(a), math.sin(e)])
@@ -149,9 +187,12 @@ class Room:
     er_share : share of the reverberant energy given to the early (image-source) part, the rest is the late tail."""
 
     def __init__(self, rt60=0.5, drr_db=0.0, dims=(6.0, 4.5, 2.8), listener=(2.3, 2.1, 1.2), order=3,
-                 er_share=0.25, tail_start=0.03):
+                 er_share=0.25, tail_start=0.03, tail_hp_hz=0.0, equal_ears=False):
         self.rt60, self.drr_db, self.dims, self.listener = rt60, drr_db, dims, listener
         self.order, self.er_share, self.tail_start = order, er_share, tail_start
+        # round 3: tail_hp_hz > 0 removes the random low-frequency 'mode lottery' of the noise tail (it leaned the image by
+        # ~3 dB on bass-heavy music); equal_ears gives both ears' tails exactly the same energy. Defaults = round-2 behaviour.
+        self.tail_hp_hz, self.equal_ears = tail_hp_hz, equal_ears
 
 
 class BrirSet:
@@ -202,6 +243,12 @@ class BrirSet:
             lo, hi = sosfilt(sos_lo, x), sosfilt(sos_hi, x)
             out[c] = lo / lo.std() * env_lo + 0.35 * hi / hi.std() * env_hi
         out *= np.clip((t - (r.tail_start - 0.02)) / 0.02, 0.0, 1.0)  # fade in around the tail start
+        if r.tail_hp_hz > 0.0:
+            out = sosfilt(butter(2, r.tail_hp_hz, "high", fs=FS, output="sos"), out, axis=1)
+        if r.equal_ears:
+            e0, e1 = float(np.sum(out[0] ** 2)), float(np.sum(out[1] ** 2))
+            out[0] *= math.sqrt(0.5 * (e0 + e1) / e0)
+            out[1] *= math.sqrt(0.5 * (e0 + e1) / e1)
         e = 0.5 * float(np.sum(out ** 2))
         return out * math.sqrt(self.rev_energy * (1.0 - r.er_share) / e)
 
@@ -493,6 +540,29 @@ def selftest():
     assert np.array_equal(a[0], hn.ir[hn.nearest(-20.0, 0.0), 0] * hn.gain) and not np.array_equal(a[0], b[1])
     assert iacc_report(np.stack([xn, xn]))["all"] > 0.99
     assert iacc_report(np.stack([xn, np.random.default_rng(8).standard_normal(48000)]))["all"] < 0.1
+    # 7) diffuse-field EQ flattens a common spectral peak (+10 dB @ 3 kHz) of a synthetic set; Room defaults keep the
+    #    round-2 tails bit-exact; equal_ears gives both ears' tails the same energy
+    r7 = np.random.default_rng(1)
+    pos7 = np.array([[a_, e_, 1.2] for e_ in (-30.0, 0.0, 30.0) for a_ in range(0, 360, 10)], dtype=np.float64)
+    w0 = 2.0 * math.pi * 3000.0 / FS
+    al = math.sin(w0) / 2.4
+    A7 = 10.0 ** (10.0 / 40.0)
+    pk_b = [1 + al * A7, -2 * math.cos(w0), 1 - al * A7]
+    pk_a = [1 + al / A7, -2 * math.cos(w0), 1 - al / A7]
+    ir7 = np.stack([np.stack([lfilter(pk_b, pk_a, r7.standard_normal(256) * np.exp(-np.arange(256) / 60.0))
+                              for _ in range(2)]) for _ in range(len(pos7))])
+    h7 = HrirSet(ir7, pos7, "peaky")
+    h7e = h7.df_equalized()
+    f7, m7 = h7e.diffuse_field()
+    ref7 = float(np.sqrt(np.mean(m7[(f7 >= 300.0) & (f7 <= 800.0)] ** 2)))
+    for fc in (400, 1600, 3000, 5000, 8000):
+        dev = 20.0 * math.log10(m7[int(np.argmin(np.abs(f7 - fc)))] / ref7)
+        assert abs(dev) < 1.0, "DF-EQ not flat at %d Hz: %+.2f dB" % (fc, dev)
+    ra = BrirSet(h7, Room(rt60=0.4, drr_db=3.0), seed=5)
+    rb = BrirSet(h7, Room(rt60=0.4, drr_db=3.0, tail_hp_hz=0.0, equal_ears=False), seed=5)
+    assert np.array_equal(ra.tail, rb.tail), "Room defaults changed round-2 behaviour"
+    rc = BrirSet(h7, Room(rt60=0.4, drr_db=3.0, tail_hp_hz=120.0, equal_ears=True), seed=5)
+    assert abs(10.0 * math.log10(np.sum(rc.tail[0] ** 2) / np.sum(rc.tail[1] ** 2))) < 1e-6
     print("selftest OK (OLA err %.2e, family %s, room %s)" % (err, rep, st))
 
 
