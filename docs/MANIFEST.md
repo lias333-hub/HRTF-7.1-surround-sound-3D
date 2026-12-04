@@ -153,7 +153,7 @@ native/                   ملفات Kotlin والـManifest (تُنسخ إلى 
 test/                     9 ملفات اختبار Dart، 101 اختبار كلها تنجح (منها `throttle_test.dart` الجديد)
 tools/gen_golden.py       يولّد متجهات golden (scipy) إلى native/cpp/test/golden.h
 tools/fetch_sadie.sh      يحمّل مجموعتَي SADIE II (D1 KU100 وD2 KEMAR) عند الطلب. Apache-2.0، البيانات غير مخزَّنة بالمستودع
-tools/hrtf_render.py      مرجع Python لاستماع HRTF (يصبح golden لنواة HRTF): جولة 1 جاف، `--round2` غرفة محاكاة، `--round3` محتوى مألوف + مجال 6 مكبرات + DF-EQ (قيد الربط)، `--selftest` بلا بيانات
+tools/hrtf_render.py      مرجع Python لاستماع HRTF (يصبح golden لنواة HRTF): جولة 1 جاف، `--round2` غرفة محاكاة، `--round3` محتوى مألوف + مجال 6 مكبرات + غرفة مصلَّحة (+DF-EQ: بلا أثر على KEMAR D2)، `--selftest` بلا بيانات
 tools/check_ext.py        فحص موضوعي لملفات tour المُسلَّمة (IACC بين الأذنين، الإزاحة، محتوى الترددات العالية)؛ لا يقيس الخروج من الرأس
 tools/check_round3.py     فحص موضوعي لملفات الجولة 3 قبل تسليمها (مستويات، قص، توازن L/R، إشارات الطرق لكل اتجاه، توازن الأطياف)؛ شرط التسليم
 tools/box_round3.sh       سكربت الصندوق: `--selftest` ثم `--round3` ويضع الملفات بـ`$DS_ART` (`client.sh run -t 560 -f tools/box_round3.sh`)
@@ -265,4 +265,4 @@ ci/devshell/client.sh status | stop
 - 2026-11-30: أداتان جديدتان `tools/fetch_sadie.sh` و`tools/hrtf_render.py` (استماع HRTF، لا تغيير بالتطبيق)؛ تجربة جديدة E-14 (HRTF جاف لم يُخرج الصوت من الرأس)؛ «Room Simulation» ترتفع من ⏸ إلى 🔬 في `IDEAS_REGISTRY`.
 - 2026-12-01: أداة `tools/check_ext.py`؛ **ملف جديد `docs/RISKS.md`** (سجل العوائق المتوقعة، 27 بنداً)؛ E-14 يُضاف له بحث الأسباب وقياس IACC للملفات المُسلَّمة؛ لا تغيير بالكود ولا بالتطبيق.
 - 2026-12-01 (15:40): **ملف جديد `docs/HANDOFF.md`** بطلب المستخدم (مذكرة التسليم لمحادثة جديدة، تُستبدل كل مرة، فيها متى أقول «افتح محادثة جديدة» والجملة الجاهزة)؛ `CHECKPOINT.md` §8 يبدأ بها.
-- 2026-12-04: أداتان `tools/check_round3.py` و`tools/box_round3.sh`؛ `hrtf_render.py` يضيف `--round3` (باب + EDM اصطناعي، 6 مكبرات افتراضية، `HrirSet(symmetrize=False)`، `HrirSet.df_equalized()`، `Room(tail_hp_hz, equal_ears)`)؛ `RISKS.md` صار 29 عائقاً (R-28/R-29)؛ E-14 الجولة 3 قيد البناء؛ نقطة توقف.
+- 2026-12-04: أداتان `tools/check_round3.py` و`tools/box_round3.sh`؛ `hrtf_render.py` يضيف `--round3` (باب + EDM اصطناعي، 6 مكبرات افتراضية، `HrirSet(symmetrize=False)`، `HrirSet.df_equalized()`، `Room(tail_hp_hz, equal_ears)`)؛ `RISKS.md` صار 29 عائقاً (R-28/R-29). **14:10:** commit `b9c3eca` يربط الإصلاحات بـ`round3()`؛ الجولة 3 ب سُلِّمت (7 ملفات)؛ DF-EQ بلا أثر على KEMAR D2 فسُحبت ملفاتها؛ بانتظار حكم استماعه.
