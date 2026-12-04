@@ -24,8 +24,9 @@ SADIE II Database, AudioLab, University of York. Copyright 2018, University of Y
 (copy of the license in SADIE_II_LICENSE_Apache-2.0.txt). Data: https://zenodo.org/records/12092466
 Reference: Armstrong, Thresh, Murphy, Kearney, "A Perceptual Evaluation of Individual and Non-Individual HRTFs:
 A Case Study of the SADIE II Database", Applied Sciences 8(11):2029, 2018. https://doi.org/10.3390/app8112029
-Changes: HRIRs level-normalized (symmetrized unless the file name says asym), convolved with synthetic test signals
-(door knock, EDM-style loop), optionally inside a synthetic shoebox room and/or fed to 6 virtual speakers.
+Changes: HRIRs level-normalized and left/right-symmetrized; files whose name ends in _DF are additionally
+diffuse-field equalized (short minimum-phase FIR). Convolved with synthetic test signals (door knock, EDM-style loop),
+optionally inside a synthetic shoebox room and/or fed to 6 virtual speakers.
 Generator: tools/hrtf_render.py (--round3) in the Directional Audio repository.
 TXT
 ls -la "$OUT" | awk '{print $5, $9}'

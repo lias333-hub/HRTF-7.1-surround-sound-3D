@@ -795,10 +795,13 @@ def round3(args):
     path = os.path.join(args.sadie, "D2/D2_HRIR_SOFA/D2_48K_24bit_256tap_FIR_SOFA.sofa")
     h = HrirSet.from_sofa(path, "KEMAR")
     h_asym = HrirSet.from_sofa(path, "KEMAR-asym", symmetrize=False)
+    h_df = h.df_equalized()  # diffuse-field equalized copy (v2: fixes the HF tilt / phantom-centre colouration of v1)
     rng = np.random.default_rng(31)
     knock = door_knock(rng)
     scene = familiar_scene(rng)
-    room = Room(rt60=0.5, drr_db=0.0)  # = the 'medium' room of round 2
+    # v2: same room as round 2 but with the random low-frequency tail 'lottery' removed and equal tail energy per ear
+    # (v1 leaned the image by +2.8 dB to the left on this music).
+    room = Room(rt60=0.5, drr_db=0.0, tail_hp_hz=120.0, equal_ears=True)
 
     def chain(tag, x):
         out = {"%s0_original" % tag: x,
@@ -809,6 +812,9 @@ def round3(args):
         out["%s3_dry_envelop6_KEMAR" % tag] = render_static_multi([h] * 6, feeds)
         out["%s4_room_envelop6_KEMAR" % tag] = render_static_multi(
             [BrirSet(h, room, seed=41 + i) for i in range(6)], feeds)
+        out["%s5_dry_stereo30_DF" % tag] = virtual_speakers(h_df, x[0], x[1], 30.0)          # variable vs S1: DF-EQ only
+        out["%s6_room_envelop6_DF" % tag] = render_static_multi(                             # S4 + DF-EQ
+            [BrirSet(h_df, room, seed=41 + i) for i in range(6)], feeds)
         return out
 
     music = chain("S", scene)
@@ -823,8 +829,18 @@ def round3(args):
     kaz = [0.0, 90.0, 180.0, -90.0]  # front, LEFT, back, right (SOFA: +90 = left)
     knocks = {"K1_knock_dry_KEMAR": knock_tour(h, knock, kaz),
               "K2_knock_room_KEMAR": knock_tour(BrirSet(h, room, seed=1), knock, kaz),
-              "K3_knock_dry_asym_KEMAR": knock_tour(h_asym, knock, kaz)}
+              "K3_knock_dry_DF_KEMAR": knock_tour(h_df, knock, kaz)}
     report = {"files": {}}
+    # v2 gates, measured on the REAL set (not the synthetic selftest): DF flatness; the asymmetric-HRIR knock tour is
+    # reported as numbers only (v1 showed asym ~ sym on KEMAR, so it is no longer worth a listening file).
+    f_d, m_d = h_df.diffuse_field()
+    ref_d = float(np.sqrt(np.mean(m_d[(f_d >= 300.0) & (f_d <= 800.0)] ** 2)))
+    band = (f_d >= 300.0) & (f_d <= 12000.0)
+    dev = 20.0 * np.log10(m_d[band] / ref_d)
+    report["df_check"] = {"max_abs_dev_db_300_12k": round(float(np.max(np.abs(dev))), 2),
+                          "mean_abs_dev_db_300_12k": round(float(np.mean(np.abs(dev))), 2),
+                          "applied_correction_db": h_df.df_curve_db}
+    report["asym_numbers_only"] = iacc_report(knock_tour(h_asym, knock, kaz))
     for fam in (music, knocks):
         rep = write_family(args.out, fam)
         for k, v in rep.items():
