@@ -1,0 +1,37 @@
+seq=103 rc=0 secs=59 at=2026-12-04T10:48:10Z
+b9c3eca tools: round 3 v2 - room without L/R lean (tail HP + equal ears), DF-EQ files S5/S6/K3, DF flatness + asym numbers in report, checker gates [skip ci]
+bb4f3d4126e686f438c4dcd8c11541e62393c0d90db1da6f17d1dd13d01c8ef7  D2/D2_HRIR_SOFA/D2_48K_24bit_256tap_FIR_SOFA.sofa
+9af7cb19531e52fb7ae8ec92621e6ab62b1d5fe584b3742be36699a0ddb0ccd4  D1/D1_HRIR_SOFA/D1_48K_24bit_256tap_FIR_SOFA.sofa
+fetched into /tmp/sadie
+--- selftest
+selftest OK (OLA err 2.66e-15, family {'a': {'sec': 0.62, 'peak_dbfs': -10.02, 'rms_dbfs': -22.0, 'lr_rms_diff_db': 0.0,
+--- render round 3
+real	0m3.965s
+ }
+}
+  S0_original                     14.4s peak  -5.97 rms -22.00 extra +0.00  IACC all/lo/hi 0.98/0.98/0.86
+  S1_dry_stereo30_KEMAR           14.5s peak  -6.00 rms -22.00 extra +0.00  IACC all/lo/hi 0.99/1.0/0.87
+  S2_room_stereo30_KEMAR          15.1s peak  -6.96 rms -22.00 extra +0.00  IACC all/lo/hi 0.75/0.77/0.49
+  S3_dry_envelop6_KEMAR           14.5s peak  -6.52 rms -22.00 extra +0.00  IACC all/lo/hi 0.97/0.98/0.56
+  S4_room_envelop6_KEMAR          15.1s peak  -5.74 rms -22.00 extra +0.00  IACC all/lo/hi 0.62/0.63/0.32
+  S5_dry_stereo30_DF              14.5s peak  -5.97 rms -22.00 extra +0.00  IACC all/lo/hi 0.99/1.0/0.87
+  S6_room_envelop6_DF             15.1s peak  -5.71 rms -22.00 extra +0.00  IACC all/lo/hi 0.61/0.63/0.32
+  K1_knock_dry_KEMAR               9.2s peak  -1.01 rms -29.34 extra -7.34  IACC all/lo/hi 0.99/1.0/0.92
+  K2_knock_room_KEMAR              9.8s peak  -7.68 rms -29.34 extra -7.34  IACC all/lo/hi 0.5/0.51/0.15
+  K3_knock_dry_DF_KEMAR            9.2s peak  -1.00 rms -29.34 extra -7.34  IACC all/lo/hi 0.99/1.0/0.92
+ 
+4096 .
+4096 ..
+914 ATTRIBUTION.txt
+1755948 K1_knock_dry_KEMAR.wav
+1875980 K2_knock_room_KEMAR.wav
+1756328 K3_knock_dry_DF_KEMAR.wav
+2774444 S0_original.wav
+2775464 S1_dry_stereo30_KEMAR.wav
+2895496 S2_room_stereo30_KEMAR.wav
+2775464 S3_dry_envelop6_KEMAR.wav
+2895496 S4_room_envelop6_KEMAR.wav
+2775844 S5_dry_stereo30_DF.wav
+2895876 S6_room_envelop6_DF.wav
+11558 SADIE_II_LICENSE_Apache-2.0.txt
+2572 report_round3.json
